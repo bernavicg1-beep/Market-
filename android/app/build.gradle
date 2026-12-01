@@ -11,6 +11,9 @@ android {
     namespace = "com.camiguin.market"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
+        // Allow newer AAR metadata for compatibility
+        consumerProguardFiles 'proguard-rules.pro'
+    }
         applicationId "com.camiguin.market"
         minSdkVersion rootProject.ext.minSdkVersion
         versionCode 1

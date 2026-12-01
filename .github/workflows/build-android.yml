@@ -38,11 +38,8 @@ jobs:
       - name: Install Android SDK packages
         run: |
           export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin
-          # Accept licenses
           yes | sdkmanager --licenses
-          # Install required packages (note: 'tools' package may not be available in modern SDK;
-          # use platform-tools and build-tools instead)
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" || true
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Install dependencies
         run: npm ci
@@ -61,37 +58,12 @@ jobs:
         working-directory: android
         run: echo "sdk.dir=$ANDROID_HOME" > local.properties
 
-      - name: Debug SDK setup
-        run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          cat android/local.properties 2>/dev/null || echo "local.properties missing"
-          ls -la $ANDROID_HOME/ 2>/dev/null || echo "No ANDROID_HOME dir"
-          ls $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager 2>/dev/null || echo "sdkmanager not found"
-
       - name: Build APK (debug)
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon
-
-      - name: List APK files after build
-        run: find android/app/build/outputs -name "*.apk" -ls
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: camiguin-market-debug
           path: android/app/build/outputs/apk/debug/*.apk
-
-      - name: Create GitHub Release (on push to main)
-        if: github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ github.run_number }}
-          name: "Camiguin Market v${{ github.run_number }}"
-          files: android/app/build/outputs/apk/debug/*.apk
-          draft: false
-          prerelease: true
-        permissions:
-          contents: write
-          releases: write
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -65,6 +65,11 @@ const APP_ROLES: AppRole[] = ['buyer', 'seller', 'admin'];
 const asAppRole = (value: unknown): AppRole =>
   APP_ROLES.includes(value as AppRole) ? (value as AppRole) : 'buyer';
 
+/** Check if the auth user has the admin label in Appwrite */
+const hasAdminLabel = (authUser: AuthUser): boolean => {
+  return (authUser.labels ?? []).includes('admin');
+};
+
 /** Human-readable message for the errors Appwrite actually returns. */
 export function authErrorMessage(error: unknown): string {
   if (!isAppwriteConfigured) {
@@ -97,12 +102,14 @@ function mapUser(
   doc?: UserDocument | null,
   fallback?: { role?: AppRole; phone?: string },
 ): User {
+  // Admin access: check both the profile document role AND the Appwrite user labels
+  const isAdmin = asAppRole(doc?.role ?? fallback?.role) === 'admin' || hasAdminLabel(authUser);
   return {
     id: authUser.$id,
     name: doc?.name ?? authUser.name ?? 'Camiguin user',
     email: doc?.email ?? authUser.email,
     phone: doc?.phone ?? fallback?.phone ?? '',
-    role: asAppRole(doc?.role ?? fallback?.role),
+    role: isAdmin ? 'admin' : asAppRole(doc?.role ?? fallback?.role),
     location: doc?.location ?? 'Camiguin',
     joinedAt: (doc?.$createdAt ?? authUser.$createdAt ?? new Date().toISOString()).slice(0, 10),
     verified: Boolean(authUser.emailVerification),

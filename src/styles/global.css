@@ -65,7 +65,8 @@ body {
   margin: 0;
   font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
   color: var(--ink);
-  background: radial-gradient(circle at 20% 0%, #123a63 0%, #061a30 55%, #030f1d 100%);
+  background: url('/images/gemini-bg.jpg') center/cover no-repeat fixed;
+  background-color: #061a30;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   overscroll-behavior-y: none;

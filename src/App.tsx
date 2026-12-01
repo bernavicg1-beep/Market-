@@ -78,7 +78,7 @@ function Entry() {
   // Wait for the Appwrite session check as well as the branded splash delay.
   if (!minDelayElapsed || !authReady) return <Splash />;
   if (!user) return <Navigate to="/welcome" replace />;
-  if (!user.verified) return <Navigate to="/onboarding" replace />;
+  // Email verification temporarily disabled for testing
   return <Navigate to="/home" replace />;
 }
 

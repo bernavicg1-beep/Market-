@@ -13,12 +13,13 @@ export function Login() {
   const [params] = useSearchParams();
   const { signIn, authBusy, authConfigured, showToast } = useApp();
 
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() => localStorage.getItem('camiguin_remember_email') || '');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [sendingReset, setSendingReset] = useState(false);
+  const [rememberMe, setRememberMe] = useState(() => Boolean(localStorage.getItem('camiguin_remember_email')));
 
   // Appwrite recovery links return to /login?userId=…&secret=…
   const resetUserId = params.get('userId');
@@ -44,6 +45,11 @@ export function Login() {
 
     const result = await signIn(email, password);
     if (result.ok) {
+      if (rememberMe) {
+        localStorage.setItem('camiguin_remember_email', email);
+      } else {
+        localStorage.removeItem('camiguin_remember_email');
+      }
       navigate('/home');
       return;
     }
@@ -177,6 +183,20 @@ export function Login() {
               placeholder="you@camiguinmarket.ph"
               autoComplete="email"
             />
+            <label style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 4 }}>
+              <input
+                type="checkbox"
+                checked={rememberMe}
+                onChange={(e) => {
+                  if (e.target.checked) {
+                    localStorage.setItem('camiguin_remember_email', email);
+                  } else {
+                    localStorage.removeItem('camiguin_remember_email');
+                  }
+                  setRememberMe(e.target.checked);
+                }}
+              /> Remember me
+            </label>
           </Field>
 
           <Field label="Password" htmlFor="login-password">

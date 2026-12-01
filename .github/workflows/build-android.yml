@@ -90,5 +90,8 @@ jobs:
           files: android/app/build/outputs/apk/debug/*.apk
           draft: false
           prerelease: true
+        permissions:
+          contents: write
+          releases: write
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

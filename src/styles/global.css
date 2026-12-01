@@ -124,6 +124,11 @@ img {
   }
 }
 
+/* Panels that must not show the page photo through (e.g. Welcome). */
+.app-shell--solid {
+  background: var(--navy-900);
+}
+
 .screen {
   display: flex;
   flex-direction: column;
@@ -897,8 +902,9 @@ img {
   min-height: 420px;
   padding: 24px 20px 26px;
   color: #fff;
-  background: linear-gradient(180deg, rgba(6, 26, 48, 0.15) 0%, rgba(6, 26, 48, 0.55) 45%, #061a30 100%),
-    url('/images/hero-camiguin.jpg') center/cover no-repeat;
+  /* Brand gradient instead of a photo: on tall phones the photo only filled
+     part of the screen and the page background showed through underneath. */
+  background: linear-gradient(165deg, #0b2545 0%, #075985 52%, #061a30 100%);
 }
 
 .hero__tagline {

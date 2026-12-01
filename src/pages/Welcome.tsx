@@ -12,7 +12,7 @@ export function Welcome() {
   const navigate = useNavigate();
 
   return (
-    <div className="app-shell">
+    <div className="app-shell app-shell--solid">
       <div className="hero">
         <div className="row" style={{ gap: 10, marginBottom: 18 }}>
           <span className="brand-mark" style={{ width: 44, height: 44, borderRadius: 14, fontSize: 15 }}>

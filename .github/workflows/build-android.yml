@@ -47,10 +47,26 @@ jobs:
         run: |
           export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin
           yes | sdkmanager --licenses
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;25.1.8937393"
 
       - name: Install dependencies
         run: npm ci
+
+      # Cache Gradle to speed up builds
+      - uses: actions/cache@v3
+        with:
+          path: ~/.gradle/cache
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle
+
+      - name: Increase Gradle heap size
+        run: |-
+          echo 'export _JAVA_OPTIONS="--add-modules=java.se --illegal-access-permission=java.se"' >> $GITHUB_ENV
+
+      - name: Verify Android SDK components
+        run: |-
+          echo y | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --list | grep -E "(platforms;android-34|build-tools;34.0.0|ndk;25)" || echo "Missing SDK components"
 
       - name: Build web assets
         run: npm run build

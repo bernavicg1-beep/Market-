@@ -13,10 +13,16 @@
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
+        <!-- Navy status bar with light icons, so the system time/battery stay readable -->
+        <item name="android:statusBarColor">#0B2545</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 
 
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="android:background">@drawable/splash</item>
+        <!-- The activity keeps this theme, so the status bar colors live here too -->
+        <item name="android:statusBarColor">#0B2545</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>

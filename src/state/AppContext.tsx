@@ -25,7 +25,7 @@ import {
   updateUserProfile,
 } from '../appwrite/auth';
 import type { AuthResult, ProfilePatch, RegisterInput } from '../appwrite/auth';
-import { isAppwriteConfigured } from '../appwrite/config';
+import { isAppwriteConfigured, databases, ID, Permission, Role, APPWRITE_DATABASE_ID } from '../appwrite/config';
 import { fetchCatalog } from '../appwrite/catalog';
 import {
   createListing,
@@ -105,7 +105,7 @@ interface AppContextValue {
   removeFromCart: (productId: string) => void;
   clearCart: () => void;
   toggleFavorite: (productId: string) => void;
-  placeOrder: (input: { payment: PaymentMethod; address: string; pickupNote: string }) => Order | null;
+  placeOrder: (input: { payment: PaymentMethod; address: string; pickupNote: string }) => Promise<Order | null>;
   addProduct: (input: NewProductInput) => Product;
   updateProduct: (id: string, patch: Partial<Product>) => void;
   sendMessage: (threadId: string, text: string) => void;
@@ -328,9 +328,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const cartCount = cartItems.reduce((total, line) => total + line.quantity, 0);
   const subtotal = cartItems.reduce((total, line) => total + line.lineTotal, 0);
 
-  const placeOrder = useCallback(
-    (input: { payment: PaymentMethod; address: string; pickupNote: string }) => {
+const placeOrder = useCallback(
+    async (input: { payment: PaymentMethod; address: string; pickupNote: string }) => {
       if (cartItems.length === 0) return null;
+
+      // Create the order locally first (optimistic UI)
       const order: Order = {
         id: `ord_${Date.now()}`,
         code: `COM-${1000 + orders.length + 1}`,
@@ -353,9 +355,49 @@ export function AppProvider({ children }: { children: ReactNode }) {
       };
       setOrders((current) => [order, ...current]);
       setCart([]);
+
+      // Persist to Appwrite in the background
+      void (async () => {
+        if (!isAppwriteConfigured || !user) return;
+        try {
+          const sellerId = seller?.id ?? (await resolveSellerIdForUser(user.id));
+          if (!sellerId) {
+            throw new Error('No seller profile is linked to this account');
+          }
+          await databases.createDocument(
+            APPWRITE_DATABASE_ID,
+            'orders',
+            ID.unique(),
+            {
+              buyer_id: user.id,
+              seller_id: sellerId,
+              items: JSON.stringify(order.items),
+              subtotal: order.subtotal,
+              delivery_fee: DELIVERY_FEE,
+              total: order.total,
+              status: order.status,
+              payment: order.payment,
+              buyer_name: order.buyerName,
+              pickup_note: order.pickupNote,
+            },
+            [
+              Permission.read(Role.any()),
+              Permission.update(Role.user(user.id)),
+              Permission.delete(Role.user(user.id)),
+            ],
+          );
+          // TODO: Trigger OneSignal notification to seller
+          showToast('Order placed successfully', 'success');
+        } catch (error) {
+          // Roll back the optimistic UI write
+          setOrders((current) => current.filter((o) => o.id !== order.id));
+          showToast(error instanceof Error ? error.message : 'Could not save the order', 'default');
+        }
+      })();
+
       return order;
     },
-    [cartItems, orders.length, subtotal, user],
+    [cartItems, orders.length, subtotal, user, seller, isAppwriteConfigured, showToast, resolveSellerIdForUser],
   );
 
   const addProduct = useCallback(

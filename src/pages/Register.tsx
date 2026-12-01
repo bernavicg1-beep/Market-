@@ -43,7 +43,7 @@ export function Register() {
       return;
     }
 
-    navigate(role === 'seller' ? '/seller' : '/home');
+    navigate('/onboarding');
   };
 
   return (

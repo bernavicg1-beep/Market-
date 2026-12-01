@@ -11,11 +11,13 @@ const FILTERS: Array<{ key: 'all' | OrderStatus; label: string }> = [
   { key: 'all', label: 'All' },
   { key: 'pending_payment', label: 'To pay' },
   { key: 'preparing', label: 'Preparing' },
+  { key: 'ready_for_pickup', label: 'Ready for pickup' },
   { key: 'shipped', label: 'On the way' },
   { key: 'completed', label: 'Completed' },
+  { key: 'cancelled', label: 'Cancelled' },
 ];
 
-const TIMELINE = ['Placed', 'Paid', 'Prepared', 'On the way', 'Delivered'];
+const TIMELINE = ['Placed', 'Paid', 'Prepared', 'Ready for pickup', 'On the way', 'Delivered'];
 
 const progressFor = (status: OrderStatus): number => {
   switch (status) {
@@ -24,12 +26,13 @@ const progressFor = (status: OrderStatus): number => {
     case 'paid':
       return 1;
     case 'preparing':
-    case 'ready_for_pickup':
       return 2;
-    case 'shipped':
+    case 'ready_for_pickup':
       return 3;
-    case 'completed':
+    case 'shipped':
       return 4;
+    case 'completed':
+      return 5;
     default:
       return 0;
   }
@@ -37,7 +40,7 @@ const progressFor = (status: OrderStatus): number => {
 
 export function Orders() {
   const navigate = useNavigate();
-  const { orders, addToCart, showToast } = useApp();
+  const { orders, addToCart, showToast, user } = useApp();
   const [filter, setFilter] = useState<'all' | OrderStatus>('all');
 
   const visible = filter === 'all' ? orders : orders.filter((order) => order.status === filter);
@@ -135,6 +138,21 @@ export function Orders() {
                       </button>
                     </div>
                   </div>
+
+                                   {(
+                    user?.role === 'admin' || user?.role === 'seller'
+                  ) && (
+                    <div className="row row--between" style={{ marginTop: 8, gap: 8 }}>
+                      <button
+        onClick={() => {
+          // TODO: Update order status in Appwrite
+          showToast('Status update incoming in Part 8', 'default');
+        }}
+      >
+        Update status
+      </button>
+                    </div>
+                  )}
 
                   <p className="tiny" style={{ display: 'flex', gap: 5, alignItems: 'flex-start' }}>
                     <Icon name="mapPin" size={12} />

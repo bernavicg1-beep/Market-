@@ -17,6 +17,7 @@ import { Chat } from './pages/Chat';
 import { Storefront } from './pages/Storefront';
 import { SellerDashboard } from './pages/SellerDashboard';
 import { SellerProductEditor } from './pages/SellerProductEditor';
+import { Onboarding } from './pages/Onboarding';
 import { Profile } from './pages/Profile';
 import { Notifications } from './pages/Notifications';
 import { AdminDashboard } from './pages/AdminDashboard';
@@ -35,7 +36,9 @@ function Entry() {
 
   // Wait for the Appwrite session check as well as the branded splash delay.
   if (!minDelayElapsed || !authReady) return <Splash />;
-  return <Navigate to={user ? '/home' : '/welcome'} replace />;
+  if (!user) return <Navigate to="/welcome" replace />;
+  if (!user.verified) return <Navigate to="/onboarding" replace />;
+  return <Navigate to="/home" replace />;
 }
 
 function ToastLayer() {
@@ -75,6 +78,7 @@ export function App() {
           <Route path="/seller" element={<SellerDashboard />} />
           <Route path="/seller/product/new" element={<SellerProductEditor />} />
           <Route path="/seller/product/:id" element={<SellerProductEditor />} />
+          <Route path="/onboarding" element={<Onboarding />} />
           <Route path="/profile" element={<Profile />} />
           <Route path="/notifications" element={<Notifications />} />
           <Route path="/admin" element={<AdminDashboard />} />

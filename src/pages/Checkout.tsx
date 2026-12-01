@@ -30,14 +30,14 @@ export function Checkout() {
     );
   }
 
-  const submit = (event: React.FormEvent) => {
+  const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (address.trim().length < 6) {
       setError('Add your delivery address or pickup area.');
       return;
     }
     setError(null);
-    const order = placeOrder({ payment, address, pickupNote: notes });
+    const order = await placeOrder({ payment, address, pickupNote: notes });
     if (!order) {
       setError('Could not create the order. Try again.');
       return;

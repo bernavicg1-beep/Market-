@@ -112,6 +112,19 @@ export function Profile() {
       <div className="stack">
         {user ? (
           <>
+            {user.role === 'buyer' && (
+              <Card>
+                <div className="row row--between">
+                  <div>
+                    <p className="h3">Become a seller</p>
+                    <p className="tiny">List products and receive orders.</p>
+                  </div>
+                  <Button variant="outline" size="sm" onClick={() => navigate('/onboarding')}>
+                    Enable
+                  </Button>
+                </div>
+              </Card>
+            )}
             <Card tint>
               <div className="seller-row">
                 <Avatar name={user.name} size="lg" />

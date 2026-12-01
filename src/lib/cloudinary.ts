@@ -63,7 +63,9 @@ export async function getSignedUploadUrl(options?: {
   const paramsToSign = sortedKeys
     .map((key) => `${key}=${params[key]}`)
     .join('&');
-  const signature = await computeHmacSha1(paramsToSign, CLOUDINARY_API_SECRET);
+  // Cloudinary signature: SHA-1 hash of (params string + API secret), NOT HMAC.
+  // See: https://cloudinary.com/documentation/signatures
+  const signature = await computeSha1(paramsToSign + CLOUDINARY_API_SECRET);
 
   // Build the upload endpoint URL
   const uploadUrl = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`;
@@ -71,22 +73,14 @@ export async function getSignedUploadUrl(options?: {
   return { uploadUrl, signature, timestamp, params };
 }
 
-// Helper: compute HMAC-SHA1 using Web Crypto API
-async function computeHmacSha1(message: string, secret: string): Promise<string> {
+// Helper: compute SHA-1 hash using Web Crypto API
+// Cloudinary signature = SHA-1(params_string + api_secret), not HMAC.
+async function computeSha1(message: string): Promise<string> {
   const encoder = new TextEncoder();
-  const keyData = encoder.encode(secret);
   const msgData = encoder.encode(message);
 
-  const cryptoKey = await crypto.subtle.importKey(
-    'raw',
-    keyData,
-    { name: 'HMAC', hash: 'SHA-1' },
-    false,
-    ['sign']
-  );
-
-  const signature = await crypto.subtle.sign('HMAC', cryptoKey, msgData);
-  const hashArray = Array.from(new Uint8Array(signature));
+  const hashBuffer = await crypto.subtle.digest('SHA-1', msgData);
+  const hashArray = Array.from(new Uint8Array(hashBuffer));
   const hashHex = hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
   return hashHex;
 }
@@ -145,7 +139,7 @@ export async function deleteImage(publicId: string): Promise<{
   }
 
   const timestamp = Math.round(Date.now() / 1000);
-  const signature = await computeHmacSha1(`timestamp=${timestamp}`, CLOUDINARY_API_SECRET);
+  const signature = await computeSha1(`timestamp=${timestamp}` + CLOUDINARY_API_SECRET);
 
   // Cloudinary destroy endpoint uses POST with form data
   const destroyUrl = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/destroy/auto`;

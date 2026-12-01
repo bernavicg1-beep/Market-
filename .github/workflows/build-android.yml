@@ -63,6 +63,9 @@ jobs:
           echo '{"plugins":[]}' > android/app/src/main/assets/capacitor.plugins.json
 
       - name: Build APK (debug)
+        env:
+          ANDROID_HOME: ${{ env.ANDROID_HOME }}
+          ANDROID_SDK_ROOT: ${{ env.ANDROID_SDK_ROOT }}
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon
 

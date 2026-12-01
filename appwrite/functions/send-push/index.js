@@ -1,7 +1,13 @@
+import { storageMetrics } from './storage-metrics.js';
+
 /**
- * Appwrite Function: Send push notifications for COM events
+ * Appwrite Function: push notifications + storage metrics for COM.
  *
- * Trigger via HTTP POST to this function with a JSON body:
+ * The Appwrite plan allows one function, so this one routes on the body:
+ * `{ "action": "storage-metrics" }` returns real Cloudinary usage and R2
+ * bucket metrics for the admin Storage monitor page (see storage-metrics.js).
+ *
+ * Trigger push the same way as before, with a JSON body:
  * {
  *   "event": "new_order" | "order_status_changed" | "chat_message",
  *   "targetUserId": "userId string",
@@ -74,6 +80,12 @@ export default async ({ req, res, log, error }) => {
       } catch {
         body = {};
       }
+    }
+
+    if (body.action === 'storage-metrics') {
+      const metrics = await storageMetrics({ req });
+      log('Storage metrics collected');
+      return res.json(metrics);
     }
 
     const { event, targetUserId, orderId, buyerName, orderStatus, threadId, message } = body;

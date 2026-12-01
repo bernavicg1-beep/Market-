@@ -22,6 +22,7 @@
     "seed:catalog:dry": "node scripts/seed-catalog.mjs --dry-run",
     "setup:media": "node scripts/setup-media.mjs",
     "setup:media:dry": "node scripts/setup-media.mjs --dry-run",
+    "deploy:storage-metrics": "node scripts/deploy-storage-metrics.mjs",
     "setup:onesignal": "node scripts/setup-onesignal.mjs",
     "setup:onesignal:dry": "node scripts/setup-onesignal.mjs --dry-run"
   },

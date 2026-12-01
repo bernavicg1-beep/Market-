@@ -56,7 +56,9 @@ jobs:
         env:
           ANDROID_HOME: $HOME/android-sdk
           ANDROID_SDK_ROOT: $HOME/android-sdk
-        run: npx cap sync android 2>&1
+        run: |-
+          ls -la dist/ | head -5
+          node_modules/.bin/cap sync android 2>&1
 
       - name: Build APK (debug)
         working-directory: android

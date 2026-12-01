@@ -85,7 +85,8 @@ export function Notifications() {
         )}
 
         <Notice icon="bell">
-          These are local demo notifications. OneSignal push delivery is connected in Part 11.
+          Order, chat and promo alerts appear here as they arrive. New accounts start with an empty
+          inbox.
         </Notice>
 
         <Button variant="outline" block onClick={() => navigate('/profile')}>

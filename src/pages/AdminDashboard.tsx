@@ -1,15 +1,38 @@
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AppHeader, Page } from '../components/AppShell';
 import { Avatar, Badge, Button, Card, EmptyState, Notice, SectionHeader, Stat } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { formatPeso, statusLabel, statusTone } from '../lib/format';
 import { useApp } from '../state/AppContext';
+import { fetchAccounts } from '../appwrite/users';
+import type { AccountRow } from '../appwrite/users';
 
 export function AdminDashboard() {
   const navigate = useNavigate();
   const { user, products, orders, sellers, updateProduct, showToast, updateOrderStatus, cancelOrder } = useApp();
+  const isAdmin = user?.role === 'admin';
+  const [accounts, setAccounts] = useState<AccountRow[] | null>(null);
+  const [accountsError, setAccountsError] = useState<string | null>(null);
 
-  if (!user || user.role !== 'admin') {
+  // Real accounts, read from the users profile collection.
+  useEffect(() => {
+    if (!isAdmin) return;
+    let active = true;
+
+    void (async () => {
+      const rows = await fetchAccounts();
+      if (!active) return;
+      if (rows) setAccounts(rows);
+      else setAccountsError('Could not load accounts from Appwrite.');
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [isAdmin]);
+
+  if (!isAdmin) {
     return (
       <Page header={<AppHeader title="Admin" back />}>
         <EmptyState
@@ -52,7 +75,7 @@ export function AdminDashboard() {
     <Page header={<AppHeader title="Admin dashboard" subtitle="Moderation and marketplace health" back />}>
       <div className="stack">
         <div className="stat-grid">
-          <Stat label="Gross sales" value={formatPeso(gmv)} delta="demo orders" navy />
+          <Stat label="Gross sales" value={formatPeso(gmv)} delta={`${orders.length} orders`} navy />
           <Stat label="Pending review" value={pending.length} delta="needs action" />
           <Stat label="Sellers" value={sellers.length} />
           <Stat label="Products" value={products.length} />
@@ -256,28 +279,39 @@ export function AdminDashboard() {
         </section>
 
         <section className="section">
-          <SectionHeader title="Accounts" action="All users" onAction={() => showToast('User management arrives in Part 12')} />
+          <SectionHeader title="Accounts" action={`${accounts?.length ?? 0} total`} />
           <Card flush>
-            {['buyer', 'seller', 'admin'].map((roleKey) => {
-              const account =
-                roleKey === 'buyer'
-                  ? { name: 'Maria Santos', role: 'buyer', email: 'maria@camiguinmarket.ph' }
-                  : roleKey === 'seller'
-                    ? { name: 'Nene Pahak', role: 'seller', email: 'nene@camiguinmarket.ph' }
-                    : { name: 'COM Admin', role: 'admin', email: 'admin@camiguinmarket.ph' };
-              return (
-                <div key={roleKey} className="menu-item" style={{ cursor: 'default' }}>
+            {accountsError ? (
+              <p className="tiny" style={{ padding: 14 }}>
+                {accountsError}
+              </p>
+            ) : accounts === null ? (
+              <p className="tiny" style={{ padding: 14 }}>
+                Reading accounts…
+              </p>
+            ) : accounts.length === 0 ? (
+              <p className="tiny" style={{ padding: 14 }}>
+                No accounts yet.
+              </p>
+            ) : (
+              accounts.map((account) => (
+                <div key={account.id} className="menu-item" style={{ cursor: 'default' }}>
                   <Avatar name={account.name} />
                   <span className="menu-item__label">
                     {account.name}
-                    <span className="menu-item__hint" style={{ display: 'block' }}>{account.email}</span>
+                    <span className="menu-item__hint" style={{ display: 'block' }}>
+                      {account.email}
+                      {account.joinedAt ? ` · joined ${account.joinedAt}` : ''}
+                    </span>
                   </span>
-                  <Badge tone={account.role === 'seller' ? 'orange' : account.role === 'admin' ? 'navy' : 'ocean'}>
+                  <Badge
+                    tone={account.role === 'seller' ? 'orange' : account.role === 'admin' ? 'navy' : 'ocean'}
+                  >
                     {account.role}
                   </Badge>
                 </div>
-              );
-            })}
+              ))
+            )}
           </Card>
         </section>
 
@@ -316,8 +350,8 @@ export function AdminDashboard() {
         </section>
 
         <Notice icon="shield">
-          Moderation here updates local demo data. Appwrite role permissions and audit logs arrive in
-          Parts 12–14.
+          Moderation actions are saved to Appwrite. Orders and totals above are the live records for this
+          marketplace.
         </Notice>
       </div>
     </Page>

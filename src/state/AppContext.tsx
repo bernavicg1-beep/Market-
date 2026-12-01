@@ -12,8 +12,6 @@ import {
   CATEGORIES,
   CHAT_MESSAGES,
   CHAT_THREADS,
-  NOTIFICATIONS,
-  ORDERS,
   PRODUCTS,
   SELLERS,
 } from '../data/mock';
@@ -27,6 +25,7 @@ import {
 import type { AuthResult, ProfilePatch, RegisterInput } from '../appwrite/auth';
 import { isAppwriteConfigured, databases, functions, ID, Permission, Role, APPWRITE_DATABASE_ID } from '../appwrite/config';
 import { fetchCatalog } from '../appwrite/catalog';
+import { fetchOrders } from '../appwrite/orders';
 import {
   createListing,
   resolveSellerIdForUser,
@@ -152,15 +151,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     user?.role === 'seller'
       ? sellersState.find((item) => item.userId === user.id) ?? null
       : null;
-  const [orders, setOrders] = useState<Order[]>(ORDERS);
-  const [cart, setCart] = useState<CartLine[]>([
-    { productId: 'prd_pastel', quantity: 1 },
-    { productId: 'prd_tablea', quantity: 2 },
-  ]);
-  const [favorites, setFavorites] = useState<string[]>(['prd_lanzones']);
+  // Orders start empty and are loaded from Appwrite for the signed-in user.
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const [favorites, setFavorites] = useState<string[]>([]);
   const [threads, setThreads] = useState<ChatThread[]>(CHAT_THREADS);
   const [messages, setMessages] = useState<ChatMessage[]>(CHAT_MESSAGES);
-  const [notifications, setNotifications] = useState<AppNotification[]>(NOTIFICATIONS);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const timers = useRef<Array<ReturnType<typeof setTimeout>>>([]);
 
@@ -210,6 +207,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
       active = false;
     };
   }, []);
+
+  // Load the signed-in user's real orders: their purchases as a buyer, the
+  // orders addressed to their storefronts as a seller, or everything as an
+  // admin. This is what makes GMV and seller revenue real instead of demo.
+  useEffect(() => {
+    if (!authReady) return;
+    if (!user) {
+      setOrders([]);
+      return;
+    }
+
+    let active = true;
+    const sellerIds = sellersState.filter((item) => item.userId === user.id).map((item) => item.id);
+
+    void (async () => {
+      const loaded = await fetchOrders({
+        role: user.role,
+        userId: user.id,
+        sellerIds,
+      });
+      if (active && loaded) setOrders(loaded);
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [authReady, user, sellersState]);
 
   const showToast = useCallback((message: string, tone: Toast['tone'] = 'default') => {
     const id = nextToastId++;
@@ -403,48 +427,78 @@ const placeOrder = useCallback(
         groups.set(sid, group);
       }
 
-      const baseCode = 1000 + orders.length + 1;
+      const codeBase = Date.now().toString().slice(-6);
       const ordersCreated: Order[] = [];
 
       for (const [sellerId, lines] of groups) {
         const sellerSubtotal = lines.reduce((t, l) => t + l.product.price * l.quantity, 0);
         const sellerProfile = sellersState.find((s) => s.id === sellerId);
         const now = new Date().toISOString();
+        const orderCode = `COM-${codeBase}${ordersCreated.length || ''}`;
 
         // Persist to Appwrite first so the document ID matches the local order ID.
         // This ensures updateOrderStatus and cancelOrder can find the right document.
         let appwriteId: string | undefined;
         if (isAppwriteConfigured && user) {
           try {
-            const doc = await databases.createDocument(
-              APPWRITE_DATABASE_ID,
-              'orders',
-              ID.unique(),
-              {
-                buyer_id: user.id,
-                seller_id: sellerProfile?.userId ?? sellerId,
-                items: JSON.stringify(lines.map((l) => ({
-                  productId: l.product.id,
-                  title: l.product.title,
-                  price: l.product.price,
-                  quantity: l.quantity,
-                  photo: l.product.photos[0] ?? '',
-                }))),
-                subtotal: sellerSubtotal,
-                delivery_fee: DELIVERY_FEE,
-                total: sellerSubtotal + DELIVERY_FEE,
-                status: input.payment === 'gcash' ? 'paid' : 'preparing',
-                payment: input.payment,
-                buyer_name: user?.name ?? 'Guest buyer',
-                pickup_note: input.pickupNote || input.address,
-              },
-              [
-                Permission.read(Role.any()),
-                Permission.update(Role.user(user.id)),
-                Permission.delete(Role.user(user.id)),
-              ],
-            );
-            appwriteId = doc.$id;
+            const orderItems = lines.map((l) => ({
+              productId: l.product.id,
+              title: l.product.title,
+              price: l.product.price,
+              quantity: l.quantity,
+              photo: l.product.photos[0] ?? '',
+            }));
+            const newStatus = input.payment === 'gcash' ? 'paid' : 'preparing';
+            const history = [{ status: newStatus, at: now, by: user.id, note: 'Order placed' }];
+            const permissions = [
+              Permission.read(Role.any()),
+              Permission.update(Role.user(user.id)),
+              Permission.delete(Role.user(user.id)),
+            ];
+            // Column names follow scripts/appwrite-schema.mjs. Older builds used
+            // `items` / `payment`, so fall back to those names if the first write
+            // is rejected for unknown/required attributes.
+            const shared = {
+              code: orderCode,
+              buyer_id: user.id,
+              seller_id: sellerProfile?.userId ?? sellerId,
+              buyer_name: user.name || 'Guest buyer',
+              subtotal: sellerSubtotal,
+              delivery_fee: DELIVERY_FEE,
+              total: sellerSubtotal + DELIVERY_FEE,
+              status: newStatus,
+              payment_reference: input.payment === 'gcash' ? input.gcashRef ?? '' : '',
+              address: input.address,
+              pickup_note: input.pickupNote || input.address,
+            };
+            try {
+              const doc = await databases.createDocument(
+                APPWRITE_DATABASE_ID,
+                'orders',
+                ID.unique(),
+                {
+                  ...shared,
+                  items_json: JSON.stringify(orderItems),
+                  payment_method: input.payment,
+                  status_history_json: JSON.stringify(history),
+                },
+                permissions,
+              );
+              appwriteId = doc.$id;
+            } catch (error) {
+              try {
+                const doc = await databases.createDocument(
+                  APPWRITE_DATABASE_ID,
+                  'orders',
+                  ID.unique(),
+                  { ...shared, items: JSON.stringify(orderItems), payment: input.payment },
+                  permissions,
+                );
+                appwriteId = doc.$id;
+              } catch (fallbackError) {
+                console.error('Failed to persist order to Appwrite:', error, fallbackError);
+              }
+            }
           } catch (error) {
             console.error('Failed to persist order to Appwrite:', error);
           }
@@ -455,7 +509,7 @@ const placeOrder = useCallback(
 
         const order: Order = {
           id: orderId,
-          code: `COM-${baseCode + ordersCreated.length}`,
+          code: orderCode,
           items: lines.map((l) => ({
             productId: l.product.id,
             title: l.product.title,
@@ -501,7 +555,7 @@ const placeOrder = useCallback(
       );
       return ordersCreated[0] ?? null;
     },
-    [cartItems, orders.length, user, isAppwriteConfigured, showToast, sellersState, sendPushNotification],
+    [cartItems, user, isAppwriteConfigured, showToast, sellersState, sendPushNotification],
   );
 
   const updateOrderStatus = useCallback(

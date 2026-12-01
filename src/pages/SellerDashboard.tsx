@@ -6,18 +6,14 @@ import type { IconName } from '../components/Icon';
 import { formatDate, formatPeso, statusLabel, statusTone } from '../lib/format';
 import { useApp } from '../state/AppContext';
 
-const QUICK_ACTIONS: Array<{
+interface QuickAction {
   label: string;
   icon: IconName;
   tint: 'ocean' | 'orange' | 'green' | 'navy';
   to: string;
-}> = [
-  { label: 'Add product', icon: 'plus', tint: 'ocean', to: '/seller/product/new' },
-  { label: 'Orders', icon: 'package', tint: 'orange', to: '/seller/orders' },
-  { label: 'My store', icon: 'store', tint: 'green', to: '/store/sel_nene' },
-  { label: 'Storage', icon: 'cloud', tint: 'navy', to: '/admin/storage' },
-  { label: 'Orders', icon: 'package', tint: 'orange', to: '/seller/orders' },
-];
+}
+
+const formatCount = (value: number): string => new Intl.NumberFormat('en-PH').format(value);
 
 export function SellerDashboard() {
   const navigate = useNavigate();
@@ -72,7 +68,21 @@ export function SellerDashboard() {
 
   const listings = products.filter((product) => product.sellerId === seller.id);
   const sellerOrders = orders.filter((order) => order.sellerId === seller.id);
-  const revenue = sellerOrders.reduce((total, order) => total + order.total, 0);
+  // Revenue ignores cancelled orders; every figure below comes from real orders
+  // and listings instead of fixed demo numbers.
+  const revenue = sellerOrders
+    .filter((order) => order.status !== 'cancelled')
+    .reduce((total, order) => total + order.total, 0);
+  const awaitingAction = sellerOrders.filter(
+    (order) => order.status !== 'cancelled' && order.status !== 'completed',
+  ).length;
+  const unitsSold = listings.reduce((total, product) => total + product.sold, 0);
+
+  const quickActions: QuickAction[] = [
+    { label: 'Add product', icon: 'plus', tint: 'ocean', to: '/seller/product/new' },
+    { label: 'Orders', icon: 'package', tint: 'orange', to: '/seller/orders' },
+    { label: 'My store', icon: 'store', tint: 'green', to: `/store/${seller.id}` },
+  ];
 
   return (
     <Page
@@ -95,14 +105,18 @@ export function SellerDashboard() {
     >
       <div className="stack">
         <div className="stat-grid">
-          <Stat label="Revenue" value={formatPeso(revenue)} delta="+12% this week" navy />
-          <Stat label="Orders" value={sellerOrders.length} delta="2 awaiting action" />
-          <Stat label="Active listings" value={listings.filter((item) => item.status === 'active').length} />
-          <Stat label="Store views" value="4,820" delta="+8% this week" />
+          <Stat label="Revenue" value={formatPeso(revenue)} delta={`${sellerOrders.length} orders`} navy />
+          <Stat label="Orders" value={sellerOrders.length} delta={`${awaitingAction} awaiting action`} />
+          <Stat
+            label="Active listings"
+            value={listings.filter((item) => item.status === 'active').length}
+            delta={`${listings.length} total`}
+          />
+          <Stat label="Units sold" value={formatCount(unitsSold)} delta="from listings" />
         </div>
 
         <div className="grid-3">
-          {QUICK_ACTIONS.slice(0, 3).map((action) => (
+          {quickActions.map((action) => (
             <button
               key={action.label}
               type="button"
@@ -213,8 +227,7 @@ export function SellerDashboard() {
         </section>
 
         <Notice icon="database">
-          Dashboard numbers come from demo order data. Appwrite queries and real seller statistics land in
-          Parts 3 and 6.
+          Revenue, orders and units sold are read live from your storefront's orders and listings.
         </Notice>
       </div>
     </Page>

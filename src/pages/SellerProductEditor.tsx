@@ -4,6 +4,7 @@ import { AppHeader, Page } from '../components/AppShell';
 import { Button, Card, Field, Input, Notice, Select, Textarea } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { useApp } from '../state/AppContext';
+import { getSignedUploadUrl } from '../lib/cloudinary';
 import type { Product, ProductCondition } from '../types';
 
 export function SellerProductEditor() {
@@ -21,6 +22,7 @@ export function SellerProductEditor() {
   const [condition, setCondition] = useState<ProductCondition>(editing?.condition ?? 'new');
   const [location, setLocation] = useState(editing?.location ?? seller?.location ?? 'Mambajao, Camiguin');
   const [photo, setPhoto] = useState<string>(editing?.photos[0] ?? '');
+  const [uploadStatus, setUploadStatus] = useState<'idle' | 'uploading' | 'success' | 'error'>('idle');
   const [error, setError] = useState<string | null>(null);
 
   const isSeller = user?.role === 'seller';
@@ -33,15 +35,46 @@ export function SellerProductEditor() {
       return;
     }
     setError(null);
+    setUploadStatus('uploading');
 
     // Show local preview immediately
     const previewUrl = URL.createObjectURL(file);
     setPhoto(previewUrl);
 
-    // Note: Cloudinary upload integration pending API key configuration.
-    // Once VITE_CLOUDINARY_CLOUD_NAME is set, the upload can be triggered
-    // via the signed URL endpoint. For now, keep the local preview.
-    showToast('Photo preview ready — Cloudinary upload pending setup', 'success');
+    try {
+      const { uploadUrl, signature, timestamp } = await getSignedUploadUrl();
+
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('timestamp', String(timestamp));
+      formData.append('api_key', import.meta.env.VITE_CLOUDINARY_API_KEY ?? '');
+      formData.append('signature', signature);
+      formData.append('folder', 'camiguin-market');
+      formData.append('upload_preset', 'camiguin_market_products');
+
+      const uploadResponse = await fetch(uploadUrl, {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (!uploadResponse.ok) {
+        const errText = await uploadResponse.text();
+        throw new Error(`Cloudinary upload failed: ${errText}`);
+      }
+
+      const result = await uploadResponse.json();
+      const publicId = result.public_id || `camiguin-market/${Date.now()}`;
+      const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME ?? '';
+      const cloudinaryUrl = `https://res.cloudinary.com/${cloudName}/image/fetch/w_400/${publicId}`;
+
+      setPhoto(cloudinaryUrl);
+      setUploadStatus('success');
+      showToast('Product photo uploaded to Cloudinary', 'success');
+    } catch (err: any) {
+      setError(err.message || 'Cloudinary upload failed');
+      setUploadStatus('error');
+      showToast('Cloudinary upload error: ' + (err.message || ''));
+    }
   };
 
   const submit = (event: React.FormEvent) => {
@@ -96,7 +129,7 @@ export function SellerProductEditor() {
         location,
         photos,
       });
-      showToast('Product created — pending media upload', 'success');
+      showToast('Product created — photo uploaded', 'success');
     }
     navigate('/seller');
   };
@@ -138,7 +171,12 @@ export function SellerProductEditor() {
             <input type="file" accept="image/*" onChange={pickPhoto} style={{ display: 'none' }} />
           </label>
           <p className="tiny" style={{ marginTop: 8 }}>
-            Local preview only. Cloudinary thumbnails and R2 originals are connected in Part 6.
+            {uploadStatus === 'uploading' && 'Uploading to Cloudinary…'}
+            {uploadStatus === 'success' && 'Photo uploaded to Cloudinary successfully.'}
+            {uploadStatus === 'error' && (
+              <span style={{ color: 'var(--danger)' }}>Cloudinary upload failed. Check VITE_CLOUDINARY_* env vars.</span>
+            )}
+            {uploadStatus === 'idle' && 'Click to add a product photo (JPEG, PNG or WebP).'}
           </p>
         </Card>
 

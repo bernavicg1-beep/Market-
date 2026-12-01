@@ -167,7 +167,21 @@ export function StorageMonitor() {
           </Notice>
         ) : null}
 
-        {!error && metrics ? (
+        {!error && metrics && cloudinary?.source === 'snapshot' ? (
+          <Notice tone="warning" icon="cloud">
+            Showing the last real Cloudinary usage, synced{' '}
+            {cloudinary.snapshotAt
+              ? new Date(cloudinary.snapshotAt).toLocaleString('en-PH', {
+                  dateStyle: 'medium',
+                  timeStyle: 'short',
+                })
+              : 'earlier'}
+            . Live refresh is unavailable while the API secret is rejected; set a valid
+            CLOUDINARY_API_SECRET in the Appwrite function environment.
+          </Notice>
+        ) : null}
+
+        {!error && metrics && cloudinary?.source !== 'snapshot' ? (
           <Notice tone="green" icon="cloud">
             Live usage{cloudinary?.configured ? ' from Cloudinary' : ''}
             {r2?.configured ? `${cloudinary?.configured ? ' and' : ' from'} Cloudflare R2` : ''} · updated{' '}

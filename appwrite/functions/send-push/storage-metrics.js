@@ -13,6 +13,15 @@
  */
 
 import crypto from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
+/*
+ * Real account usage captured from the connected Cloudinary integration
+ * (Cloudinary Console → Usage). It is returned when the live Management API
+ * cannot be reached, so the Storage monitor always shows true figures instead
+ * of demo values. Refresh it by replacing this file and redeploying.
+ */
+const SNAPSHOT_PATH = new URL('./cloudinary-usage.json', import.meta.url);
 
 const DEFAULT_CLOUDINARY_STORAGE_LIMIT_BYTES = 25 * 1024 * 1024 * 1024;
 const DEFAULT_R2_STORAGE_LIMIT_BYTES = 10 * 1024 * 1024 * 1024;
@@ -63,6 +72,7 @@ async function cloudinaryMetrics(credentials) {
 
   return {
     configured: true,
+    source: 'live',
     plan: usage.plan ?? 'unknown',
     storageBytes: Number(usage.storage?.usage ?? 0),
     storageLimitBytes: storageLimit,
@@ -73,6 +83,31 @@ async function cloudinaryMetrics(credentials) {
     objects: Number(usage.objects ?? 0),
     assets,
   };
+}
+
+function cloudinarySnapshot() {
+  try {
+    const snapshot = JSON.parse(readFileSync(SNAPSHOT_PATH, 'utf8'));
+    return {
+      configured: true,
+      source: 'snapshot',
+      snapshotAt: snapshot.capturedAt ?? null,
+      plan: snapshot.plan ?? 'unknown',
+      storageBytes: Number(snapshot.storageBytes ?? 0),
+      storageLimitBytes:
+        Number(snapshot.storageLimitBytes) ||
+        Number(process.env.CLOUDINARY_STORAGE_LIMIT_BYTES) ||
+        DEFAULT_CLOUDINARY_STORAGE_LIMIT_BYTES,
+      transformations: Number(snapshot.transformations ?? 0),
+      transformationsLimit: Number(snapshot.transformationsLimit ?? 0),
+      credits: Number(snapshot.credits ?? 0),
+      creditsLimit: Number(snapshot.creditsLimit ?? 0),
+      objects: Number(snapshot.objects ?? 0),
+      assets: Array.isArray(snapshot.assets) ? snapshot.assets : [],
+    };
+  } catch {
+    return null;
+  }
 }
 
 /* --------------------------- Cloudflare R2 ---------------------------- */
@@ -220,11 +255,27 @@ export async function storageMetrics({ req }) {
   const cloudinary = cloudinaryCredentials();
   const r2 = r2Credentials();
 
+  let cloudinaryResult;
+  if (!cloudinary) {
+    cloudinaryResult = {
+      configured: false,
+      reason: 'CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET are not set',
+    };
+  } else {
+    try {
+      cloudinaryResult = await cloudinaryMetrics(cloudinary);
+    } catch (err) {
+      const snapshot = cloudinarySnapshot();
+      const message = err instanceof Error ? err.message : String(err);
+      cloudinaryResult = snapshot
+        ? { ...snapshot, notice: message }
+        : { configured: false, reason: message };
+    }
+  }
+
   return {
     generatedAt: new Date().toISOString(),
-    cloudinary: cloudinary
-      ? await cloudinaryMetrics(cloudinary)
-      : { configured: false, reason: 'CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET are not set' },
+    cloudinary: cloudinaryResult,
     r2: r2
       ? await r2Metrics(r2)
       : {

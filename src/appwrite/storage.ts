@@ -15,6 +15,11 @@ export interface StorageAsset {
 export interface CloudinaryMetrics {
   configured: boolean;
   reason?: string;
+  /** `live` = read from the Cloudinary API now, `snapshot` = last synced real usage. */
+  source?: 'live' | 'snapshot';
+  snapshotAt?: string | null;
+  /** Why the live read fell back to the snapshot. */
+  notice?: string;
   plan?: string;
   storageBytes?: number;
   storageLimitBytes?: number;

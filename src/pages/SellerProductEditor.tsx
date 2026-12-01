@@ -42,24 +42,15 @@ export function SellerProductEditor() {
     setPhoto(previewUrl);
 
     try {
-      const { uploadUrl, signature, timestamp, params } = await getSignedUploadUrl({
+      const { uploadUrl, uploadPreset, folder } = await getSignedUploadUrl({
         folder: 'camiguin-market',
         uploadPreset: 'camiguin_market_products',
       });
 
       const formData = new FormData();
       formData.append('file', file);
-      formData.append('timestamp', String(timestamp));
-      formData.append('api_key', import.meta.env.VITE_CLOUDINARY_API_KEY ?? '');
-      formData.append('signature', signature);
-      // Append all signed params (folder, upload_preset) to FormData
-      if (params) {
-        Object.entries(params).forEach(([key, value]) => {
-          if (key !== 'timestamp') {
-            formData.append(key, value);
-          }
-        });
-      }
+      formData.append('upload_preset', uploadPreset);
+      if (folder) formData.append('folder', folder);
 
       const uploadResponse = await fetch(uploadUrl, {
         method: 'POST',

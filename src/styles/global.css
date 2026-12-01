@@ -111,7 +111,7 @@ img {
   flex-direction: column;
   width: 100%;
   min-height: 100dvh;
-  background: var(--surface);
+  background: transparent;
   box-shadow: var(--shadow-lg);
 }
 

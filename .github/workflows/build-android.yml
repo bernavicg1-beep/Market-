@@ -17,8 +17,6 @@ jobs:
       VITE_APPWRITE_PROJECT_ID: 6b0ac5eb00105ad0844a
       VITE_ONESIGNAL_APP_ID: bc89f233-41f6-4ce2-b2d9-a48f03788acc
       VITE_CLOUDINARY_CLOUD_NAME: ubezsbu4
-      VITE_CLOUDINARY_API_KEY: 574458174261672
-      VITE_CLOUDINARY_API_SECRET: ijK2VvgclcoWtcO34ThOhTirCLA
       VITE_CLOUDINARY_UPLOAD_PRESET: camiguin_market_products
       VITE_R2_PUBLIC_BASE_URL:
 
@@ -63,6 +61,9 @@ jobs:
           cp -r dist/* android/app/src/main/assets/public/
           echo '{"appId":"com.camiguin.market","appName":"Camiguin Market","webDir":"dist"}' > android/app/src/main/assets/capacitor.config.json
           echo '{"plugins":[]}' > android/app/src/main/assets/capacitor.plugins.json
+
+      - name: Sync Capacitor native config and plugins
+        run: npx cap sync
 
       - name: Create local.properties
         working-directory: android

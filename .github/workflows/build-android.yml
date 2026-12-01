@@ -52,13 +52,15 @@ jobs:
       - name: Build web assets
         run: npm run build
 
-      - name: Sync Capacitor
-        env:
-          ANDROID_HOME: $HOME/android-sdk
-          ANDROID_SDK_ROOT: $HOME/android-sdk
+      - name: Copy web assets to Android
         run: |-
-          ls -la dist/ | head -5
-          node_modules/.bin/cap sync android 2>&1
+          mkdir -p android/app/src/main/assets/public
+          cp -r dist/* android/app/src/main/assets/public/
+          # Create capacitor config files
+          cat > android/app/src/main/assets/capacitor.config.json << 'EOF'
+          {"appId":"com.camiguin.market","appName":"Camiguin Market","webDir":"dist","android":{"allowMixedContent":false},"server":{"url":"","cleartext":false}}
+          EOF
+          echo '{"plugins":[]}' > android/app/src/main/assets/capacitor.plugins.json
 
       - name: Build APK (debug)
         working-directory: android

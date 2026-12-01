@@ -278,9 +278,16 @@ export const ORDERS: Order[] = [
     status: 'preparing',
     payment: 'gcash',
     buyerName: 'Maria Santos',
+    buyerId: 'usr_buyer_001',
     sellerId: 'sel_nene',
     createdAt: '2026-11-30T08:15:00+08:00',
     pickupNote: 'Pickup at Catarman public market stall 4, 8am–4pm',
+    deliveryAddress: 'Mambajao, Camiguin',
+    paymentReference: 'GC-123456789',
+    statusHistory: [
+      { status: 'paid', at: '2026-11-30T08:15:00+08:00', by: 'usr_buyer_001', note: 'GCash payment received' },
+      { status: 'preparing', at: '2026-11-30T09:00:00+08:00', by: 'usr_seller_001', note: 'Seller started preparing' },
+    ],
   },
   {
     id: 'ord_1002',
@@ -307,9 +314,15 @@ export const ORDERS: Order[] = [
     status: 'shipped',
     payment: 'cash',
     buyerName: 'Maria Santos',
+    buyerId: 'usr_buyer_001',
     sellerId: 'sel_lanzones',
     createdAt: '2026-11-28T14:40:00+08:00',
     pickupNote: 'Meet at Mambajao plaza covered court',
+    deliveryAddress: 'Mambajao, Camiguin',
+    statusHistory: [
+      { status: 'preparing', at: '2026-11-28T14:40:00+08:00', by: 'usr_seller_002', note: 'Order placed (cash on pickup)' },
+      { status: 'shipped', at: '2026-11-28T16:00:00+08:00', by: 'usr_seller_002', note: 'Out for delivery' },
+    ],
   },
   {
     id: 'ord_1003',
@@ -329,9 +342,18 @@ export const ORDERS: Order[] = [
     status: 'completed',
     payment: 'gcash',
     buyerName: 'Maria Santos',
+    buyerId: 'usr_buyer_001',
     sellerId: 'sel_handmade',
     createdAt: '2026-11-19T10:05:00+08:00',
     pickupNote: 'Delivered via island courier',
+    deliveryAddress: 'Sagay, Camiguin',
+    paymentReference: 'GC-987654321',
+    statusHistory: [
+      { status: 'paid', at: '2026-11-19T10:05:00+08:00', by: 'usr_buyer_001', note: 'GCash payment received' },
+      { status: 'preparing', at: '2026-11-19T11:00:00+08:00', by: 'usr_seller_003', note: 'Seller started preparing' },
+      { status: 'shipped', at: '2026-11-19T14:00:00+08:00', by: 'usr_seller_003', note: 'Out for delivery' },
+      { status: 'completed', at: '2026-11-19T17:00:00+08:00', by: 'usr_seller_003', note: 'Delivered' },
+    ],
   },
   {
     id: 'ord_1004',
@@ -351,9 +373,14 @@ export const ORDERS: Order[] = [
     status: 'pending_payment',
     payment: 'gcash',
     buyerName: 'Jose Abella',
+    buyerId: 'usr_buyer_002',
     sellerId: 'sel_seafood',
     createdAt: '2026-12-01T06:30:00+08:00',
     pickupNote: 'Pickup at Gui-ob pier',
+    deliveryAddress: 'Gui-ob, Mambajao',
+    statusHistory: [
+      { status: 'pending_payment', at: '2026-12-01T06:30:00+08:00', by: 'usr_buyer_002', note: 'Order placed, awaiting GCash payment' },
+    ],
   },
 ];
 

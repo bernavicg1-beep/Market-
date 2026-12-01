@@ -20,6 +20,20 @@ export type OrderStatus =
 
 export type PaymentMethod = 'gcash' | 'cash';
 
+export type CancellationReason =
+  | 'changed_mind'
+  | 'found_better_price'
+  | 'seller_unresponsive'
+  | 'duplicate_order'
+  | 'other';
+
+export interface OrderStatusChange {
+  status: OrderStatus;
+  at: string;
+  by?: string; // userId or role
+  note?: string;
+}
+
 export interface User {
   id: string;
   name: string;
@@ -94,9 +108,20 @@ export interface Order {
   status: OrderStatus;
   payment: PaymentMethod;
   buyerName: string;
+  buyerId?: string;
   sellerId: string;
   createdAt: string;
   pickupNote: string;
+  /** Chronological status change history (optional for mock data). */
+  statusHistory?: OrderStatusChange[];
+  /** Set when the order was cancelled. */
+  cancellationReason?: CancellationReason;
+  /** Buyer-provided note when cancelling. */
+  cancellationNote?: string;
+  /** Payment reference number (GCash). */
+  paymentReference?: string;
+  /** Delivery address (distinct from pickupNote). */
+  deliveryAddress?: string;
 }
 
 export interface ChatThread {

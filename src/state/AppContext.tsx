@@ -25,7 +25,7 @@ import {
   updateUserProfile,
 } from '../appwrite/auth';
 import type { AuthResult, ProfilePatch, RegisterInput } from '../appwrite/auth';
-import { isAppwriteConfigured, databases, ID, Permission, Role, APPWRITE_DATABASE_ID } from '../appwrite/config';
+import { isAppwriteConfigured, databases, functions, ID, Permission, Role, APPWRITE_DATABASE_ID } from '../appwrite/config';
 import { fetchCatalog } from '../appwrite/catalog';
 import {
   createListing,
@@ -34,13 +34,17 @@ import {
 } from '../appwrite/products';
 import { ensureSellerProfile } from '../appwrite/sellers';
 import { PLACEHOLDER_PRODUCT_PHOTO } from '../lib/media';
+import { loginOneSignalUser, logoutOneSignalUser } from '../lib/onesignal';
 import type {
   AppNotification,
   CartLine,
   Category,
   ChatMessage,
   ChatThread,
+  CancellationReason,
   Order,
+  OrderStatus,
+  OrderStatusChange,
   PaymentMethod,
   Product,
   Seller,
@@ -105,11 +109,17 @@ interface AppContextValue {
   removeFromCart: (productId: string) => void;
   clearCart: () => void;
   toggleFavorite: (productId: string) => void;
-  placeOrder: (input: { payment: PaymentMethod; address: string; pickupNote: string }) => Promise<Order | null>;
+  placeOrder: (input: { payment: PaymentMethod; address: string; pickupNote: string; gcashRef?: string }) => Promise<Order | null>;
   addProduct: (input: NewProductInput) => Product;
   updateProduct: (id: string, patch: Partial<Product>) => void;
   sendMessage: (threadId: string, text: string) => void;
   markAllNotificationsRead: () => void;
+  markNotificationRead: (id: string) => void;
+  updateOrderStatus: (orderId: string, newStatus: OrderStatus, buyerId?: string, buyerName?: string) => void;
+  cancelOrder: (orderId: string, reason: CancellationReason, note?: string) => void;
+  getOrderById: (orderId: string) => Order | undefined;
+  getSellerOrders: (sellerId: string) => Order[];
+  sendPushNotification: (payload: { event: 'new_order' | 'order_status_changed' | 'chat_message'; targetUserId: string; orderId?: string; buyerName?: string; orderStatus?: string; threadId?: string; message?: string; }) => void;
   showToast: (message: string, tone?: Toast['tone']) => void;
 }
 
@@ -157,6 +167,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void (async () => {
       try {
         const restored = await fetchCurrentUser();
+        if (active && restored) {
+          await loginOneSignalUser(restored.id);
+        }
         if (active) setUser(restored);
       } finally {
         if (active) setAuthReady(true);
@@ -195,12 +208,38 @@ export function AppProvider({ children }: { children: ReactNode }) {
     timers.current.push(timer);
   }, []);
 
+  /**
+   * Trigger a push notification by executing the send-push Appwrite Function.
+   * Fire-and-forget: failures are logged but never block the UI.
+   */
+  const sendPushNotification = useCallback(
+    async (payload: {
+      event: 'new_order' | 'order_status_changed' | 'chat_message';
+      targetUserId: string;
+      orderId?: string;
+      buyerName?: string;
+      orderStatus?: string;
+      threadId?: string;
+      message?: string;
+    }) => {
+      if (!isAppwriteConfigured) return;
+      if (!payload.targetUserId) return; // skip empty/undefined target
+      try {
+        await functions.createExecution('send-push', JSON.stringify(payload));
+      } catch (error) {
+        console.error('Push notification failed:', error);
+      }
+    },
+    [],
+  );
+
   const signIn = useCallback(
     async (email: string, password: string): Promise<AuthResult> => {
       setAuthBusy(true);
       try {
         const result = await signInWithPassword(email, password);
         if (result.ok && result.user) {
+          await loginOneSignalUser(result.user.id);
           setUser(result.user);
           showToast(`Welcome back, ${result.user.name.split(' ')[0] || 'friend'}!`, 'success');
         }
@@ -218,6 +257,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       try {
         const result = await registerAccount(input);
         if (result.ok && result.user) {
+          await loginOneSignalUser(result.user.id);
           setUser(result.user);
           showToast('Account created — welcome to Camiguin Market!', 'success');
         }
@@ -231,6 +271,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     await signOutSession();
+    await logoutOneSignalUser();
     setUser(null);
   }, []);
 
@@ -329,75 +370,244 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const subtotal = cartItems.reduce((total, line) => total + line.lineTotal, 0);
 
 const placeOrder = useCallback(
-    async (input: { payment: PaymentMethod; address: string; pickupNote: string }) => {
+    async (input: { payment: PaymentMethod; address: string; pickupNote: string; gcashRef?: string }) => {
       if (cartItems.length === 0) return null;
 
-      // Create the order locally first (optimistic UI)
-      const order: Order = {
-        id: `ord_${Date.now()}`,
-        code: `COM-${1000 + orders.length + 1}`,
-        items: cartItems.map((line) => ({
-          productId: line.product.id,
-          title: line.product.title,
-          price: line.product.price,
-          quantity: line.quantity,
-          photo: line.product.photos[0] ?? '',
-        })),
-        subtotal,
-        deliveryFee: DELIVERY_FEE,
-        total: subtotal + DELIVERY_FEE,
-        status: input.payment === 'gcash' ? 'paid' : 'preparing',
-        payment: input.payment,
-        buyerName: user?.name ?? 'Guest buyer',
-        sellerId: cartItems[0]?.product.sellerId ?? '',
-        createdAt: new Date().toISOString(),
-        pickupNote: input.pickupNote || input.address,
-      };
-      setOrders((current) => [order, ...current]);
-      setCart([]);
+      // Group cart items by sellerId (storefront ID)
+      const groups = new Map<string, typeof cartItems>();
+      for (const line of cartItems) {
+        const sid = line.product.sellerId;
+        const group = groups.get(sid) ?? [];
+        group.push(line);
+        groups.set(sid, group);
+      }
 
-      // Persist to Appwrite in the background
-      void (async () => {
-        if (!isAppwriteConfigured || !user) return;
-        try {
-          const sellerId = seller?.id ?? (await resolveSellerIdForUser(user.id));
-          if (!sellerId) {
-            throw new Error('No seller profile is linked to this account');
+      const baseCode = 1000 + orders.length + 1;
+      const ordersCreated: Order[] = [];
+
+      for (const [sellerId, lines] of groups) {
+        const sellerSubtotal = lines.reduce((t, l) => t + l.product.price * l.quantity, 0);
+        const sellerProfile = sellersState.find((s) => s.id === sellerId);
+        const now = new Date().toISOString();
+
+        // Persist to Appwrite first so the document ID matches the local order ID.
+        // This ensures updateOrderStatus and cancelOrder can find the right document.
+        let appwriteId: string | undefined;
+        if (isAppwriteConfigured && user) {
+          try {
+            const doc = await databases.createDocument(
+              APPWRITE_DATABASE_ID,
+              'orders',
+              ID.unique(),
+              {
+                buyer_id: user.id,
+                seller_id: sellerProfile?.userId ?? sellerId,
+                items: JSON.stringify(lines.map((l) => ({
+                  productId: l.product.id,
+                  title: l.product.title,
+                  price: l.product.price,
+                  quantity: l.quantity,
+                  photo: l.product.photos[0] ?? '',
+                }))),
+                subtotal: sellerSubtotal,
+                delivery_fee: DELIVERY_FEE,
+                total: sellerSubtotal + DELIVERY_FEE,
+                status: input.payment === 'gcash' ? 'paid' : 'preparing',
+                payment: input.payment,
+                buyer_name: user?.name ?? 'Guest buyer',
+                pickup_note: input.pickupNote || input.address,
+              },
+              [
+                Permission.read(Role.any()),
+                Permission.update(Role.user(user.id)),
+                Permission.delete(Role.user(user.id)),
+              ],
+            );
+            appwriteId = doc.$id;
+          } catch (error) {
+            console.error('Failed to persist order to Appwrite:', error);
           }
-          await databases.createDocument(
+        }
+
+        // Use the Appwrite document ID as the local order ID (falls back to local ID in demo mode)
+        const orderId = appwriteId ?? `ord_${Date.now()}_${sellerId}`;
+
+        const order: Order = {
+          id: orderId,
+          code: `COM-${baseCode + ordersCreated.length}`,
+          items: lines.map((l) => ({
+            productId: l.product.id,
+            title: l.product.title,
+            price: l.product.price,
+            quantity: l.quantity,
+            photo: l.product.photos[0] ?? '',
+          })),
+          subtotal: sellerSubtotal,
+          deliveryFee: DELIVERY_FEE,
+          total: sellerSubtotal + DELIVERY_FEE,
+          status: input.payment === 'gcash' ? 'paid' : 'preparing',
+          payment: input.payment,
+          buyerName: user?.name ?? 'Guest buyer',
+          buyerId: user?.id,
+          sellerId,
+          createdAt: now,
+          pickupNote: input.pickupNote || input.address,
+          deliveryAddress: input.address,
+          statusHistory: [{ status: input.payment === 'gcash' ? 'paid' : 'preparing', at: now, by: user?.id, note: 'Order placed' }],
+          paymentReference: input.payment === 'gcash' ? input.gcashRef : undefined,
+        };
+
+        ordersCreated.push(order);
+        setOrders((prev) => [order, ...prev]);
+
+        // Trigger push notification to seller about the new order
+        if (appwriteId) {
+          void sendPushNotification({
+            event: 'new_order',
+            targetUserId: sellerProfile?.userId ?? sellerId,
+            orderId: order.id,
+            buyerName: order.buyerName,
+          });
+        }
+      }
+
+      setCart([]);
+      showToast(
+        ordersCreated.length > 1
+          ? `${ordersCreated.length} orders created successfully!`
+          : `Order created successfully!`,
+        'success',
+      );
+      return ordersCreated[0] ?? null;
+    },
+    [cartItems, orders.length, user, isAppwriteConfigured, showToast, sellersState, sendPushNotification],
+  );
+
+  const updateOrderStatus = useCallback(
+    async (orderId: string, newStatus: OrderStatus, buyerId?: string, buyerName?: string) => {
+      // Capture the previous status for rollback on failure
+      let previousStatus: OrderStatus | undefined;
+      setOrders((current) =>
+        current.map((order) => {
+          if (order.id === orderId) {
+            previousStatus = order.status;
+            const newHistory: OrderStatusChange[] = [...(order.statusHistory ?? []), { status: newStatus, at: new Date().toISOString(), by: user?.id ?? 'system', note: `Status changed to ${newStatus}` }];
+            return { ...order, status: newStatus, statusHistory: newHistory };
+          }
+          return order;
+        }),
+      );
+
+      // Persist the status change to Appwrite in the background.
+      // Mock orders (ids starting with 'ord_') don't exist in Appwrite,
+      // so we skip the DB call and keep the local state change.
+      const isMockOrder = orderId.startsWith('ord_');
+      void (async () => {
+        if (!isAppwriteConfigured || isMockOrder) return;
+        try {
+          await databases.updateDocument(
             APPWRITE_DATABASE_ID,
             'orders',
-            ID.unique(),
-            {
-              buyer_id: user.id,
-              seller_id: sellerId,
-              items: JSON.stringify(order.items),
-              subtotal: order.subtotal,
-              delivery_fee: DELIVERY_FEE,
-              total: order.total,
-              status: order.status,
-              payment: order.payment,
-              buyer_name: order.buyerName,
-              pickup_note: order.pickupNote,
-            },
-            [
-              Permission.read(Role.any()),
-              Permission.update(Role.user(user.id)),
-              Permission.delete(Role.user(user.id)),
-            ],
+            orderId,
+            { status: newStatus },
           );
-          // TODO: Trigger OneSignal notification to seller
-          showToast('Order placed successfully', 'success');
         } catch (error) {
-          // Roll back the optimistic UI write
-          setOrders((current) => current.filter((o) => o.id !== order.id));
-          showToast(error instanceof Error ? error.message : 'Could not save the order', 'default');
+          // Roll back the optimistic UI write on failure
+          if (previousStatus !== undefined) {
+            setOrders((current) =>
+              current.map((order) =>
+                order.id === orderId ? { ...order, status: previousStatus! } : order,
+              ),
+            );
+          }
+          showToast(error instanceof Error ? error.message : 'Could not update order status', 'default');
         }
       })();
 
-      return order;
+      // Trigger push notification to buyer about the status change (only if buyerId is available)
+      if (buyerId) {
+        void sendPushNotification({
+          event: 'order_status_changed',
+          targetUserId: buyerId,  // buyer's user ID - target the buyer
+          orderId,
+          buyerName,
+          orderStatus: newStatus,
+        });
+      }
     },
-    [cartItems, orders.length, subtotal, user, seller, isAppwriteConfigured, showToast, resolveSellerIdForUser],
+    [sendPushNotification, showToast, user],
+  );
+
+  const cancelOrder = useCallback(
+    (orderId: string, reason: CancellationReason, note?: string) => {
+      let previousStatus: OrderStatus | undefined;
+      let previousOrder: Order | undefined;
+      setOrders((current) =>
+        current.map((order) => {
+          if (order.id === orderId) {
+            previousStatus = order.status;
+            previousOrder = order;
+            const newHistory: OrderStatusChange[] = [...(order.statusHistory ?? []), { status: 'cancelled', at: new Date().toISOString(), by: user?.id ?? 'system', note: `Cancelled: ${reason}` }];
+            return {
+              ...order,
+              status: 'cancelled' as OrderStatus,
+              cancellationReason: reason,
+              cancellationNote: note,
+              statusHistory: newHistory,
+            };
+          }
+          return order;
+        }),
+      );
+
+      // Persist cancellation to Appwrite (skip for mock orders)
+      const isMockOrder = orderId.startsWith('ord_');
+      void (async () => {
+        if (!isAppwriteConfigured || isMockOrder) return;
+        try {
+          await databases.updateDocument(
+            APPWRITE_DATABASE_ID,
+            'orders',
+            orderId,
+            { status: 'cancelled', cancellation_reason: reason, cancellation_note: note ?? '' },
+          );
+          showToast('Order cancelled', 'success');
+        } catch (error) {
+          // Roll back on failure
+          if (previousStatus !== undefined && previousOrder) {
+            setOrders((current) =>
+              current.map((order) =>
+                order.id === orderId ? { ...order, status: previousStatus!, statusHistory: previousOrder!.statusHistory } : order,
+              ),
+            );
+          }
+          showToast(error instanceof Error ? error.message : 'Could not cancel order', 'default');
+        }
+      })();
+
+      // Trigger push notification to buyer about cancellation
+      const order = previousOrder;
+      if (order?.buyerId) {
+        void sendPushNotification({
+          event: 'order_status_changed',
+          targetUserId: order.buyerId,  // buyer's user ID
+          orderId,
+          buyerName: order.buyerName,
+          orderStatus: 'cancelled',
+        });
+      }
+    },
+    [user, sellersState, sendPushNotification, showToast],
+  );
+
+  const getOrderById = useCallback(
+    (orderId: string) => orders.find((order) => order.id === orderId),
+    [orders],
+  );
+
+  const getSellerOrders = useCallback(
+    (sellerId: string) => orders.filter((order) => order.sellerId === sellerId),
+    [orders],
   );
 
   const addProduct = useCallback(
@@ -495,10 +705,26 @@ const placeOrder = useCallback(
         thread.id === threadId ? { ...thread, lastMessage: trimmed, lastAt: at, unread: 0 } : thread,
       ),
     );
-  }, []);
+
+    // Trigger push notification to seller about the new chat message
+    const thread = threads.find((t) => t.id === threadId);
+    const seller = sellersState.find((s) => s.id === thread?.sellerId);
+    if (seller?.userId) {
+      void sendPushNotification({
+        event: 'chat_message',
+        targetUserId: seller.userId,
+        threadId,
+        message: trimmed,
+      });
+    }
+  }, [threads, sellersState, sendPushNotification]);
 
   const markAllNotificationsRead = useCallback(() => {
     setNotifications((current) => current.map((item) => ({ ...item, read: true })));
+  }, []);
+
+  const markNotificationRead = useCallback((id: string) => {
+    setNotifications((current) => current.map((item) => item.id === id ? { ...item, read: true } : item));
   }, []);
 
   const unreadNotifications = notifications.filter((item) => !item.read).length;
@@ -543,8 +769,14 @@ const placeOrder = useCallback(
       addProduct,
       updateProduct,
       sendMessage,
+      updateOrderStatus,
+      cancelOrder,
+      getOrderById,
+      getSellerOrders,
       markAllNotificationsRead,
+      markNotificationRead,
       showToast,
+      sendPushNotification,
     }),
     [
       user,
@@ -580,8 +812,14 @@ const placeOrder = useCallback(
       addProduct,
       updateProduct,
       sendMessage,
+      updateOrderStatus,
+      cancelOrder,
+      getOrderById,
+      getSellerOrders,
       markAllNotificationsRead,
+      markNotificationRead,
       showToast,
+      sendPushNotification,
     ],
   );
 

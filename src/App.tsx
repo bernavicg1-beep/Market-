@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { AppProvider, useApp } from './state/AppContext';
 import { Splash } from './pages/Splash';
 import { Welcome } from './pages/Welcome';
@@ -12,6 +12,8 @@ import { ProductDetail } from './pages/ProductDetail';
 import { Cart } from './pages/Cart';
 import { Checkout } from './pages/Checkout';
 import { Orders } from './pages/Orders';
+import { OrderDetail } from './pages/OrderDetail';
+import { SellerOrders } from './pages/SellerOrders';
 import { ChatList } from './pages/ChatList';
 import { Chat } from './pages/Chat';
 import { Storefront } from './pages/Storefront';
@@ -23,6 +25,44 @@ import { Notifications } from './pages/Notifications';
 import { AdminDashboard } from './pages/AdminDashboard';
 import { StorageMonitor } from './pages/StorageMonitor';
 import { Icon } from './components/Icon';
+
+function NotificationClickHandler() {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    let cleanup: (() => void) | undefined;
+    const setup = async () => {
+      try {
+        const { initializeOneSignal } = await import('./lib/onesignal');
+        await initializeOneSignal();
+        const OneSignal = (await import('react-onesignal')).default;
+const handler = (event: any) => {
+          const notification = event?.notification;
+          const data = notification?.custom_data;
+          if (!data) return;
+          const type = data.type as string | undefined;
+          const orderId = data.orderId as string | undefined;
+          const threadId = data.threadId as string | undefined;
+          if (type === 'new_order' || type === 'order_update') {
+            navigate(orderId ? `/orders` : '/orders');
+          } else if (type === 'chat_message' && threadId) {
+            navigate(`/chat/${threadId}`);
+          } else if (type === 'chat_message') {
+            navigate('/chats');
+          }
+        };
+        OneSignal.Notifications.addEventListener('click', handler);
+        cleanup = () => OneSignal.Notifications.removeEventListener('click', handler);
+      } catch {
+        // OneSignal not configured — no-op.
+      }
+    };
+    void setup();
+    return () => cleanup?.();
+  }, [navigate]);
+
+  return null;
+}
 
 /** Branded loading screen, then the welcome flow or the marketplace. */
 function Entry() {
@@ -60,6 +100,7 @@ export function App() {
   return (
     <BrowserRouter>
       <AppProvider>
+        <NotificationClickHandler />
         <Routes>
           <Route path="/" element={<Entry />} />
           <Route path="/welcome" element={<Welcome />} />
@@ -72,7 +113,9 @@ export function App() {
           <Route path="/cart" element={<Cart />} />
           <Route path="/checkout" element={<Checkout />} />
           <Route path="/orders" element={<Orders />} />
+          <Route path="/seller/orders" element={<SellerOrders />} />
           <Route path="/chats" element={<ChatList />} />
+          <Route path="/order/:id" element={<OrderDetail />} />
           <Route path="/chat/:id" element={<Chat />} />
           <Route path="/store/:id" element={<Storefront />} />
           <Route path="/seller" element={<SellerDashboard />} />

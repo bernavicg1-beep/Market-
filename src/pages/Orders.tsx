@@ -40,7 +40,7 @@ const progressFor = (status: OrderStatus): number => {
 
 export function Orders() {
   const navigate = useNavigate();
-  const { orders, addToCart, showToast, user } = useApp();
+  const { orders, addToCart, showToast, user, updateOrderStatus, cancelOrder } = useApp();
   const [filter, setFilter] = useState<'all' | OrderStatus>('all');
 
   const visible = filter === 'all' ? orders : orders.filter((order) => order.status === filter);
@@ -78,7 +78,14 @@ export function Orders() {
                 <Card key={order.id} className="order-card">
                   <div className="order-card__head">
                     <div>
-                      <p className="order-card__code">{order.code}</p>
+                      <button
+                        type="button"
+                        className="link"
+                        style={{ padding: 0, fontWeight: 600 }}
+                        onClick={() => navigate(`/order/${order.id}`)}
+                      >
+                        {order.code}
+                      </button>
                       <p className="tiny">{formatDateTime(order.createdAt)}</p>
                     </div>
                     <Badge tone={statusTone[order.status]}>{statusLabel[order.status]}</Badge>
@@ -140,17 +147,41 @@ export function Orders() {
                   </div>
 
                                    {(
-                    user?.role === 'admin' || user?.role === 'seller'
+                    user?.role === 'admin' ||
+                    user?.role === 'seller' ||
+                    (user?.role === 'buyer' && order.status !== 'cancelled' && order.status !== 'completed')
                   ) && (
                     <div className="row row--between" style={{ marginTop: 8, gap: 8 }}>
-                      <button
-        onClick={() => {
-          // TODO: Update order status in Appwrite
-          showToast('Status update incoming in Part 8', 'default');
-        }}
-      >
-        Update status
-      </button>
+                      {user?.role === 'buyer' && order.status !== 'cancelled' && order.status !== 'completed' ? (
+                        <button
+                          type="button"
+                          className="link"
+                          style={{ color: 'var(--danger, #c0392b)' }}
+                          onClick={() => {
+                            const confirmed = window.confirm(
+                              'Cancel this order? The seller will be notified and any GCash payment refunded within 24 hours.',
+                            );
+                            if (confirmed) {
+                              cancelOrder(order.id, 'changed_mind', '');
+                              showToast('Order cancelled', 'success');
+                            }
+                          }}
+                        >
+                          Cancel order
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="link"
+                          onClick={() => {
+                            const newStatus = order.status === 'completed' ? 'pending_payment' : 'completed';
+                            updateOrderStatus(order.id, newStatus, order.buyerId, order.buyerName);
+                            showToast('Order status updated', 'success');
+                          }}
+                        >
+                          Update status
+                        </button>
+                      )}
                     </div>
                   )}
 

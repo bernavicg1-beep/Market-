@@ -6,6 +6,7 @@ import { Icon } from '../components/Icon';
 import type { IconName } from '../components/Icon';
 import { useApp } from '../state/AppContext';
 import { confirmEmailVerification, sendEmailVerification } from '../appwrite/auth';
+import { enablePushNotifications } from '../lib/onesignal';
 
 interface MenuEntry {
   label: string;
@@ -261,7 +262,16 @@ export function Profile() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => showToast('OneSignal setup arrives in Part 11')}
+              onClick={() => {
+                void (async () => {
+                  try {
+                    await enablePushNotifications();
+                    showToast('Push notifications enabled', 'success');
+                  } catch (err) {
+                    showToast(err instanceof Error ? err.message : 'Could not enable notifications');
+                  }
+                })();
+              }}
             >
               Enable
             </Button>

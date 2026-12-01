@@ -2,12 +2,12 @@ import { useNavigate } from 'react-router-dom';
 import { AppHeader, Page } from '../components/AppShell';
 import { Avatar, Badge, Button, Card, EmptyState, Notice, SectionHeader, Stat } from '../components/ui';
 import { Icon } from '../components/Icon';
-import { formatPeso } from '../lib/format';
+import { formatPeso, statusLabel, statusTone } from '../lib/format';
 import { useApp } from '../state/AppContext';
 
 export function AdminDashboard() {
   const navigate = useNavigate();
-  const { user, products, orders, sellers, updateProduct, showToast } = useApp();
+  const { user, products, orders, sellers, updateProduct, showToast, updateOrderStatus, cancelOrder } = useApp();
 
   if (!user || user.role !== 'admin') {
     return (
@@ -24,6 +24,29 @@ export function AdminDashboard() {
 
   const pending = products.filter((product) => product.status === 'pending');
   const gmv = orders.reduce((total, order) => total + order.total, 0);
+  const completedCount = orders.filter((o) => o.status === 'completed').length;
+  const cancelledCount = orders.filter((o) => o.status === 'cancelled').length;
+  const avgOrderValue = orders.length > 0 ? gmv / orders.length : 0;
+
+  // Top sellers by revenue
+  const sellerRevenue = orders.reduce((acc, order) => {
+    acc[order.sellerId] = (acc[order.sellerId] ?? 0) + order.total;
+    return acc;
+  }, {} as Record<string, number>);
+  const topSellers = Object.entries(sellerRevenue)
+    .sort(([, a], [, b]) => b - a)
+    .slice(0, 5);
+
+  // Top products by quantity sold
+  const productSales = orders.reduce((acc, order) => {
+    for (const item of order.items) {
+      if (!acc[item.productId]) acc[item.productId] = { title: item.title, qty: 0, revenue: 0 };
+      acc[item.productId].qty += item.quantity;
+      acc[item.productId].revenue += item.price * item.quantity;
+    }
+    return acc;
+  }, {} as Record<string, { title: string; qty: number; revenue: number }>);
+  const topProducts = Object.values(productSales).sort((a, b) => b.qty - a.qty).slice(0, 5);
 
   return (
     <Page header={<AppHeader title="Admin dashboard" subtitle="Moderation and marketplace health" back />}>
@@ -87,6 +110,148 @@ export function AdminDashboard() {
                 </Card>
               ))}
             </div>
+          )}
+        </section>
+
+        <section className="section">
+          <SectionHeader title="All orders" action="View all" onAction={() => navigate('/orders')} />
+          {orders.length === 0 ? (
+            <Card>
+              <EmptyState icon="package" title="No orders yet" body="Orders from all sellers will appear here." />
+            </Card>
+          ) : (
+            <div className="stack stack--sm">
+              {orders.slice(0, 5).map((order) => (
+                <Card key={order.id}>
+                  <div className="row row--between" style={{ gap: 8 }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <p className="h3" style={{ fontSize: 14 }}>{order.code}</p>
+                      <p className="tiny">
+                        {order.buyerName} · {formatPeso(order.total)} · {order.items.length} item{order.items.length > 1 ? 's' : ''}
+                      </p>
+                    </div>
+                    <Badge tone={statusTone[order.status]}>{statusLabel[order.status]}</Badge>
+                  </div>
+                  {order.status !== 'cancelled' && order.status !== 'completed' && (
+                    <div className="row" style={{ gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+                      {order.status === 'pending_payment' && (
+                        <Button
+                          variant="ocean"
+                          size="sm"
+                          onClick={() => {
+                            updateOrderStatus(order.id, 'paid', order.buyerId, order.buyerName);
+                            showToast('Marked as paid', 'success');
+                          }}
+                        >
+                          Mark paid
+                        </Button>
+                      )}
+                      {order.status === 'paid' && (
+                        <Button
+                          variant="ocean"
+                          size="sm"
+                          onClick={() => {
+                            updateOrderStatus(order.id, 'preparing', order.buyerId, order.buyerName);
+                            showToast('Marked as preparing', 'success');
+                          }}
+                        >
+                          Start preparing
+                        </Button>
+                      )}
+                      {order.status === 'preparing' && (
+                        <Button
+                          variant="accent"
+                          size="sm"
+                          onClick={() => {
+                            updateOrderStatus(order.id, 'ready_for_pickup', order.buyerId, order.buyerName);
+                            showToast('Marked ready for pickup', 'success');
+                          }}
+                        >
+                          Mark ready
+                        </Button>
+                      )}
+                      {order.status === 'ready_for_pickup' && (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={() => {
+                            updateOrderStatus(order.id, 'shipped', order.buyerId, order.buyerName);
+                            showToast('Marked as shipped', 'success');
+                          }}
+                        >
+                          Mark shipped
+                        </Button>
+                      )}
+                      {order.status === 'shipped' && (
+                        <Button
+                          variant="green"
+                          size="sm"
+                          onClick={() => {
+                            updateOrderStatus(order.id, 'completed', order.buyerId, order.buyerName);
+                            showToast('Marked as completed', 'success');
+                          }}
+                        >
+                          Mark completed
+                        </Button>
+                      )}
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        onClick={() => {
+                          cancelOrder(order.id, 'other', 'Cancelled by admin');
+                          showToast('Order cancelled', 'success');
+                        }}
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => navigate(`/order/${order.id}`)}
+                      >
+                        View
+                      </Button>
+                    </div>
+                  )}
+                </Card>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="section">
+          <SectionHeader title="Analytics" action="View more" onAction={() => showToast('Analytics dashboard coming soon')} />
+          <div className="stat-grid" style={{ marginTop: 8 }}>
+            <Stat label="Completed" value={completedCount} delta="orders" />
+            <Stat label="Cancelled" value={cancelledCount} delta="orders" />
+            <Stat label="Avg order value" value={formatPeso(avgOrderValue)} delta="per order" />
+            <Stat label="GMV" value={formatPeso(gmv)} delta="gross" navy />
+          </div>
+          {topSellers.length > 0 && (
+            <Card className="card--tint">
+              <p className="h3" style={{ fontSize: 14, marginBottom: 8 }}>Top sellers by revenue</p>
+              <div className="stack stack--sm">
+                {topSellers.map(([id, revenue], index) => (
+                  <div key={id} className="row row--between">
+                    <span className="tiny">{index + 1}. {sellers.find((s) => s.id === id)?.storeName ?? id}</span>
+                    <span className="tiny money">{formatPeso(revenue)}</span>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          )}
+          {topProducts.length > 0 && (
+            <Card>
+              <p className="h3" style={{ fontSize: 14, marginBottom: 8 }}>Top products by units sold</p>
+              <div className="stack stack--sm">
+                {topProducts.map((p, index) => (
+                  <div key={p.title} className="row row--between">
+                    <span className="tiny">{index + 1}. {p.title} ({p.qty} units)</span>
+                    <span className="tiny money">{formatPeso(p.revenue)}</span>
+                  </div>
+                ))}
+              </div>
+            </Card>
           )}
         </section>
 

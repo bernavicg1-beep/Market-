@@ -9,11 +9,15 @@ import type { PaymentMethod } from '../types';
 
 export function Checkout() {
   const navigate = useNavigate();
-  const { cartItems, subtotal, deliveryFee, placeOrder, user, showToast } = useApp();
+  const { cartItems, subtotal, deliveryFee, placeOrder, user } = useApp();
   const [payment, setPayment] = useState<PaymentMethod>('gcash');
   const [address, setAddress] = useState(user?.location ?? 'Mambajao, Camiguin');
   const [notes, setNotes] = useState('');
+  const [gcashRef, setGcashRef] = useState('');
   const [error, setError] = useState<string | null>(null);
+
+  const sellers = Array.from(new Set(cartItems.map((line) => line.product.sellerId)));
+  const isMultiSeller = sellers.length > 1;
 
   const total = subtotal + deliveryFee;
 
@@ -37,12 +41,11 @@ export function Checkout() {
       return;
     }
     setError(null);
-    const order = await placeOrder({ payment, address, pickupNote: notes });
+    const order = await placeOrder({ payment, address, pickupNote: notes, gcashRef });
     if (!order) {
       setError('Could not create the order. Try again.');
       return;
     }
-    showToast(`Order ${order.code} placed`, 'success');
     navigate('/orders');
   };
 
@@ -144,10 +147,33 @@ export function Checkout() {
 
         {error ? <Notice tone="danger">{error}</Notice> : null}
 
-        <Button type="submit" variant="accent" size="lg" block>
-          <Icon name="shield" size={18} />
-          Place order · {formatPeso(total)}
-        </Button>
+                  {payment === 'gcash' && (
+            <Card>
+              <Field
+                label="GCash reference number"
+                hint="Enter the transaction reference from your GCash payment."
+                htmlFor="gcash-ref"
+              >
+                <Input
+                  id="gcash-ref"
+                  value={gcashRef}
+                  onChange={(event) => setGcashRef(event.target.value)}
+                  placeholder="e.g. 1234567890"
+                />
+              </Field>
+            </Card>
+          )}
+
+          {isMultiSeller && (
+            <Notice tone="warning" icon="alert">
+              Your cart contains items from {sellers.length} different sellers. Each seller will receive a separate order.
+            </Notice>
+          )}
+
+          <Button type="submit" variant="accent" size="lg" block>
+            <Icon name="shield" size={18} />
+            Place order · {formatPeso(total)}
+          </Button>
       </form>
     </Page>
   );

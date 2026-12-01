@@ -1,4 +1,5 @@
 import { useNavigate } from 'react-router-dom';
+import { useState } from 'react';
 import { AppHeader, Page } from '../components/AppShell';
 import { Button, Card, EmptyState, Notice } from '../components/ui';
 import { Icon } from '../components/Icon';
@@ -14,7 +15,10 @@ const ICONS: Record<string, { icon: IconName; tint: string }> = {
 
 export function Notifications() {
   const navigate = useNavigate();
-  const { notifications, markAllNotificationsRead, unreadNotifications } = useApp();
+  const { notifications, markAllNotificationsRead, markNotificationRead, unreadNotifications } = useApp();
+  const [filter, setFilter] = useState<'all' | 'order' | 'chat' | 'promo' | 'system'>('all');
+
+  const visible = filter === 'all' ? notifications : notifications.filter((n) => n.kind === filter);
 
   return (
     <Page header={<AppHeader title="Notifications" subtitle={`${unreadNotifications} unread`} back />}>
@@ -28,18 +32,33 @@ export function Notifications() {
           ) : null}
         </div>
 
-        {notifications.length === 0 ? (
+        <div className="pill-row">
+          {['all', 'order', 'chat', 'promo', 'system'].map((key) => (
+            <button
+              key={key}
+              type="button"
+              className={`chip${filter === key ? ' is-active' : ''}`}
+              onClick={() => setFilter(key as any)}
+            >
+              {key === 'all' ? 'All' : key.charAt(0).toUpperCase() + key.slice(1)}
+            </button>
+          ))}
+        </div>
+
+        {visible.length === 0 ? (
           <EmptyState icon="bell" title="No notifications" body="You are all caught up." />
         ) : (
           <Card>
-            {notifications.map((item) => {
+            {visible.map((item) => {
               const meta = ICONS[item.kind] ?? ICONS.system;
+              const isUnread = !item.read;
               return (
                 <button
                   key={item.id}
                   type="button"
-                  className={`notification${item.read ? '' : ' is-unread'}`}
+                  className={`notification${isUnread ? ' is-unread' : ''}`}
                   onClick={() => {
+                    if (isUnread) markNotificationRead(item.id);
                     if (item.kind === 'order') navigate('/orders');
                     else if (item.kind === 'chat') navigate('/chats');
                     else navigate('/home');

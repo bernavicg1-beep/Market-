@@ -13,9 +13,10 @@ const QUICK_ACTIONS: Array<{
   to: string;
 }> = [
   { label: 'Add product', icon: 'plus', tint: 'ocean', to: '/seller/product/new' },
-  { label: 'Orders', icon: 'package', tint: 'orange', to: '/orders' },
+  { label: 'Orders', icon: 'package', tint: 'orange', to: '/seller/orders' },
   { label: 'My store', icon: 'store', tint: 'green', to: '/store/sel_nene' },
   { label: 'Storage', icon: 'cloud', tint: 'navy', to: '/admin/storage' },
+  { label: 'Orders', icon: 'package', tint: 'orange', to: '/seller/orders' },
 ];
 
 export function SellerDashboard() {
@@ -169,7 +170,7 @@ export function SellerDashboard() {
         </section>
 
         <section className="section">
-          <SectionHeader title="Recent orders" action="All orders" onAction={() => navigate('/orders')} />
+          <SectionHeader title="Recent orders" action="All orders" onAction={() => navigate('/seller/orders')} />
           {sellerOrders.length === 0 ? (
             <Card>
               <EmptyState icon="package" title="No orders yet" body="New orders will appear here." />

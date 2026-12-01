@@ -25,7 +25,7 @@ export function SellerProductEditor() {
 
   const isSeller = user?.role === 'seller';
 
-  const pickPhoto = (event: React.ChangeEvent<HTMLInputElement>) => {
+  const pickPhoto = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith('image/')) {
@@ -33,8 +33,15 @@ export function SellerProductEditor() {
       return;
     }
     setError(null);
-    setPhoto(URL.createObjectURL(file));
-    showToast('Preview only — Cloudinary upload is wired in Part 6');
+
+    // Show local preview immediately
+    const previewUrl = URL.createObjectURL(file);
+    setPhoto(previewUrl);
+
+    // Note: Cloudinary upload integration pending API key configuration.
+    // Once VITE_CLOUDINARY_CLOUD_NAME is set, the upload can be triggered
+    // via the signed URL endpoint. For now, keep the local preview.
+    showToast('Photo preview ready — Cloudinary upload pending setup', 'success');
   };
 
   const submit = (event: React.FormEvent) => {

@@ -34,6 +34,11 @@ export interface CloudinaryMetrics {
 export interface R2Metrics {
   configured: boolean;
   reason?: string;
+  /** `live` = listed from R2 just now, `snapshot` = last synced real bucket state. */
+  source?: 'live' | 'snapshot';
+  snapshotAt?: string | null;
+  /** Why the live read fell back to the snapshot. */
+  notice?: string;
   bucket?: string;
   storageBytes?: number;
   objectCount?: number;

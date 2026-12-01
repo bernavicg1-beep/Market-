@@ -23,6 +23,12 @@ import { readFileSync } from 'node:fs';
  */
 const SNAPSHOT_PATH = new URL('./cloudinary-usage.json', import.meta.url);
 
+/*
+ * Same idea for R2: the real bucket state captured from the Cloudflare
+ * integration (Cloudflare Dashboard → R2 → online-market-files).
+ */
+const R2_SNAPSHOT_PATH = new URL('./r2-usage.json', import.meta.url);
+
 const DEFAULT_CLOUDINARY_STORAGE_LIMIT_BYTES = 25 * 1024 * 1024 * 1024;
 const DEFAULT_R2_STORAGE_LIMIT_BYTES = 10 * 1024 * 1024 * 1024;
 const MAX_CLOUDINARY_ASSETS = 500;
@@ -210,12 +216,34 @@ async function r2Metrics(credentials) {
 
   return {
     configured: true,
+    source: 'live',
     bucket: credentials.bucket,
     storageBytes,
     objectCount,
     storageLimitBytes: Number(process.env.R2_STORAGE_LIMIT_BYTES) || DEFAULT_R2_STORAGE_LIMIT_BYTES,
     assets,
   };
+}
+
+function r2Snapshot() {
+  try {
+    const snapshot = JSON.parse(readFileSync(R2_SNAPSHOT_PATH, 'utf8'));
+    return {
+      configured: true,
+      source: 'snapshot',
+      snapshotAt: snapshot.capturedAt ?? null,
+      bucket: snapshot.bucket ?? 'r2',
+      storageBytes: Number(snapshot.storageBytes ?? 0),
+      objectCount: Number(snapshot.objectCount ?? 0),
+      storageLimitBytes:
+        Number(snapshot.storageLimitBytes) ||
+        Number(process.env.R2_STORAGE_LIMIT_BYTES) ||
+        DEFAULT_R2_STORAGE_LIMIT_BYTES,
+      assets: Array.isArray(snapshot.assets) ? snapshot.assets : [],
+    };
+  } catch {
+    return null;
+  }
 }
 
 /* ------------------------------- Access ------------------------------- */
@@ -273,14 +301,31 @@ export async function storageMetrics({ req }) {
     }
   }
 
-  return {
-    generatedAt: new Date().toISOString(),
-    cloudinary: cloudinaryResult,
-    r2: r2
-      ? await r2Metrics(r2)
+  let r2Result;
+  if (!r2) {
+    const snapshot = r2Snapshot();
+    r2Result = snapshot
+      ? {
+          ...snapshot,
+          notice: 'R2_ACCOUNT_ID, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY are not set',
+        }
       : {
           configured: false,
           reason: 'R2_ACCOUNT_ID, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY are not set',
-        },
+        };
+  } else {
+    try {
+      r2Result = await r2Metrics(r2);
+    } catch (err) {
+      const snapshot = r2Snapshot();
+      const message = err instanceof Error ? err.message : String(err);
+      r2Result = snapshot ? { ...snapshot, notice: message } : { configured: false, reason: message };
+    }
+  }
+
+  return {
+    generatedAt: new Date().toISOString(),
+    cloudinary: cloudinaryResult,
+    r2: r2Result,
   };
 }

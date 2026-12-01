@@ -18,6 +18,12 @@ const formatBytes = (bytes?: number): string => {
 const formatCount = (value?: number): string =>
   new Intl.NumberFormat('en-PH').format(Number(value ?? 0));
 
+/** When the real usage snapshot behind a card was captured. */
+const formatSyncedAt = (value?: string | null): string =>
+  value
+    ? new Date(value).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' })
+    : 'earlier';
+
 /** Turn the function's raw failure into something actionable in the app. */
 const friendlyError = (message: string): string => {
   if (message.includes('api_secret mismatch')) {
@@ -169,19 +175,22 @@ export function StorageMonitor() {
 
         {!error && metrics && cloudinary?.source === 'snapshot' ? (
           <Notice tone="warning" icon="cloud">
-            Showing the last real Cloudinary usage, synced{' '}
-            {cloudinary.snapshotAt
-              ? new Date(cloudinary.snapshotAt).toLocaleString('en-PH', {
-                  dateStyle: 'medium',
-                  timeStyle: 'short',
-                })
-              : 'earlier'}
-            . Live refresh is unavailable while the API secret is rejected; set a valid
-            CLOUDINARY_API_SECRET in the Appwrite function environment.
+            Showing the last real Cloudinary usage, synced {formatSyncedAt(cloudinary.snapshotAt)}. Live
+            refresh is unavailable while the API secret is rejected; set a valid CLOUDINARY_API_SECRET in
+            the Appwrite function environment.
           </Notice>
         ) : null}
 
-        {!error && metrics && cloudinary?.source !== 'snapshot' ? (
+        {!error && metrics && r2?.source === 'snapshot' ? (
+          <Notice tone="warning" icon="database">
+            Cloudflare R2 shows the real state of the {r2.bucket ?? 'R2'} bucket, checked{' '}
+            {formatSyncedAt(r2.snapshotAt)}: {formatCount(r2.objectCount)} objects,{' '}
+            {formatBytes(r2.storageBytes)} stored. Set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID and
+            R2_SECRET_ACCESS_KEY in the Appwrite function environment for live bucket listings.
+          </Notice>
+        ) : null}
+
+        {!error && metrics && cloudinary?.source !== 'snapshot' && r2?.source !== 'snapshot' ? (
           <Notice tone="green" icon="cloud">
             Live usage{cloudinary?.configured ? ' from Cloudinary' : ''}
             {r2?.configured ? `${cloudinary?.configured ? ' and' : ' from'} Cloudflare R2` : ''} · updated{' '}

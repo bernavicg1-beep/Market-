@@ -36,14 +36,19 @@ export function Register() {
     }
 
     setError(null);
-    const result = await register({ name: name.trim(), email: email.trim(), password, phone, role });
 
-    if (!result.ok) {
-      setError(result.error ?? 'Could not create the account. Please try again.');
-      return;
+    try {
+      const result = await register({ name: name.trim(), email: email.trim(), password, phone, role });
+
+      if (!result.ok) {
+        setError(result.error ?? 'Could not create the account. Please try again.');
+        return;
+      }
+
+      navigate('/onboarding', { replace: true });
+    } catch (unexpected) {
+      setError(unexpected instanceof Error ? unexpected.message : 'Could not create the account. Please try again.');
     }
-
-    navigate('/onboarding');
   };
 
   return (

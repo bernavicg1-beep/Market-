@@ -30,6 +30,36 @@ export async function logoutOneSignalUser(): Promise<void> {
   await OneSignal.logout();
 }
 
+/** Resolve after `ms` even if the promise never settles, so UI flows cannot hang. */
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+  return Promise.race([
+    promise.catch(() => undefined),
+    new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), ms)),
+  ]);
+}
+
+/**
+ * Push login must never block authentication: the OneSignal SDK can stall in a
+ * WebView (no permission, offline, blocked script), and sign-in has to finish
+ * regardless. Fire-and-forget this from the auth flow.
+ */
+export async function safeLoginOneSignalUser(appwriteUserId: string): Promise<void> {
+  try {
+    await withTimeout(loginOneSignalUser(appwriteUserId), 8000);
+  } catch (error) {
+    console.warn('OneSignal login skipped:', error);
+  }
+}
+
+/** Same guarantee for sign-out: never let push cleanup stop the user leaving. */
+export async function safeLogoutOneSignalUser(): Promise<void> {
+  try {
+    await withTimeout(logoutOneSignalUser(), 5000);
+  } catch (error) {
+    console.warn('OneSignal logout skipped:', error);
+  }
+}
+
 /** Ask for permission — call from a click handler, not on page load. */
 export async function enablePushNotifications(): Promise<boolean> {
   await initializeOneSignal();

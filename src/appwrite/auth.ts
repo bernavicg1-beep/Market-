@@ -186,6 +186,22 @@ async function ensureProfile(
   }
 }
 
+/**
+ * A stalled request must never leave the screen spinning forever: fail with a
+ * readable message instead of hanging the Sign in / Create account button.
+ */
+function withAuthTimeout<T>(promise: Promise<T>, ms = 25000): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) =>
+      setTimeout(
+        () => reject(new Error('Appwrite did not respond in time. Check your internet connection and try again.')),
+        ms,
+      ),
+    ),
+  ]);
+}
+
 const isSessionAlreadyActive = (error: unknown): boolean =>
   error instanceof AppwriteException && error.type === 'user_session_already_exists';
 
@@ -202,6 +218,14 @@ async function clearActiveSession(): Promise<void> {
 export async function registerAccount(input: RegisterInput): Promise<AuthResult> {
   if (!isAppwriteConfigured) return { ok: false, error: authErrorMessage(null) };
 
+  try {
+    return await withAuthTimeout(registerAccountInner(input));
+  } catch (error) {
+    return { ok: false, error: authErrorMessage(error) };
+  }
+}
+
+async function registerAccountInner(input: RegisterInput): Promise<AuthResult> {
   try {
     // A leftover session from an earlier attempt makes Appwrite reject both
     // account creation and session creation, so clear it first.
@@ -255,6 +279,14 @@ export async function registerAccount(input: RegisterInput): Promise<AuthResult>
 export async function signInWithPassword(email: string, password: string): Promise<AuthResult> {
   if (!isAppwriteConfigured) return { ok: false, error: authErrorMessage(null) };
 
+  try {
+    return await withAuthTimeout(signInInner(email, password));
+  } catch (error) {
+    return { ok: false, error: authErrorMessage(error) };
+  }
+}
+
+async function signInInner(email: string, password: string): Promise<AuthResult> {
   try {
     try {
       await account.createEmailPasswordSession({ email: email.trim(), password });

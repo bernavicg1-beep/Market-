@@ -43,17 +43,22 @@ export function Login() {
       return;
     }
 
-    const result = await signIn(email, password);
-    if (result.ok) {
-      if (rememberMe) {
-        localStorage.setItem('camiguin_remember_email', email);
-      } else {
-        localStorage.removeItem('camiguin_remember_email');
+    try {
+      const result = await signIn(email, password);
+      if (result.ok) {
+        if (rememberMe) {
+          localStorage.setItem('camiguin_remember_email', email);
+        } else {
+          localStorage.removeItem('camiguin_remember_email');
+        }
+        navigate('/home', { replace: true });
+        return;
       }
-      navigate('/home');
-      return;
+      setError(result.error ?? 'Sign-in failed. Please try again.');
+    } catch (unexpected) {
+      // Never leave the button silent: show whatever went wrong.
+      setError(unexpected instanceof Error ? unexpected.message : 'Sign-in failed. Please try again.');
     }
-    setError(result.error ?? 'Sign-in failed. Please try again.');
   };
 
   const forgotPassword = async () => {

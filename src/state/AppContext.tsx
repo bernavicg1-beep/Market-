@@ -34,7 +34,7 @@ import {
 } from '../appwrite/products';
 import { ensureSellerProfile } from '../appwrite/sellers';
 import { PLACEHOLDER_PRODUCT_PHOTO } from '../lib/media';
-import { loginOneSignalUser, logoutOneSignalUser } from '../lib/onesignal';
+import { safeLoginOneSignalUser, safeLogoutOneSignalUser } from '../lib/onesignal';
 import {
   toChatThreadId,
   toMessageId,
@@ -179,7 +179,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       try {
         const restored = await fetchCurrentUser();
         if (active && restored) {
-          await loginOneSignalUser(restored.id);
+          // Push registration must never delay restoring the session.
+          void safeLoginOneSignalUser(restored.id);
         }
         if (active) setUser(restored);
       } finally {
@@ -250,11 +251,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
       try {
         const result = await signInWithPassword(email, password);
         if (result.ok && result.user) {
-          await loginOneSignalUser(result.user.id);
+          // Never await push setup here: a stalled OneSignal SDK used to leave
+          // the Sign in button stuck on "Signing in…" forever.
+          void safeLoginOneSignalUser(result.user.id);
           setUser(result.user);
           showToast(`Welcome back, ${result.user.name.split(' ')[0] || 'friend'}!`, 'success');
         }
         return result;
+      } catch (error) {
+        // Unexpected failure (network, SDK): report it instead of hanging.
+        console.error('Sign-in failed:', error);
+        return { ok: false, error: error instanceof Error ? error.message : 'Sign-in failed. Please try again.' };
       } finally {
         setAuthBusy(false);
       }
@@ -268,11 +275,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       try {
         const result = await registerAccount(input);
         if (result.ok && result.user) {
-          await loginOneSignalUser(result.user.id);
+          void safeLoginOneSignalUser(result.user.id);
           setUser(result.user);
           showToast('Account created — welcome to Camiguin Market!', 'success');
         }
         return result;
+      } catch (error) {
+        console.error('Sign-up failed:', error);
+        return { ok: false, error: error instanceof Error ? error.message : 'Could not create the account. Please try again.' };
       } finally {
         setAuthBusy(false);
       }
@@ -282,7 +292,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     await signOutSession();
-    await logoutOneSignalUser();
+    void safeLogoutOneSignalUser();
     setUser(null);
   }, []);
 

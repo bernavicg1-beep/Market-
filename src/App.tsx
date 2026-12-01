@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { App as CapacitorApp } from '@capacitor/app';
 import { AppProvider, useApp } from './state/AppContext';
 import { Splash } from './pages/Splash';
 import { Welcome } from './pages/Welcome';
@@ -58,20 +57,6 @@ function ToastLayer() {
 }
 
 export function App() {
-  // Handle Android back button: navigate router history instead of exiting app
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const listener = CapacitorApp.addListener('backButton', (event: { canGoBack: boolean }) => {
-      if (event.canGoBack) {
-        window.history.back();
-      }
-      // If cannot go back (e.g. on home screen), do nothing to prevent app exit
-    });
-    return () => {
-      listener.then((handle) => handle.remove());
-    };
-  }, []);
-
   return (
     <BrowserRouter>
       <AppProvider>

@@ -27,7 +27,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 20
           cache: npm
 
       - name: Set up JDK 21
@@ -47,13 +47,10 @@ jobs:
         run: |
           export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin
           yes | sdkmanager --licenses
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Install dependencies
         run: npm ci
-
-      - name: Patch Capacitor App plugin Java file
-        run: sed -i 's/import static android\.window\.BackEvent\.EDGE_NONE;/\/\/ removed: EDGE_NONE not available in Android SDK/' node_modules/@capacitor/app/android/src/main/java/com/capacitorjs/plugins/app/AppPlugin.java
 
       - name: Build web assets
         run: npm run build
@@ -64,9 +61,6 @@ jobs:
           cp -r dist/* android/app/src/main/assets/public/
           echo '{"appId":"com.camiguin.market","appName":"Camiguin Market","webDir":"dist"}' > android/app/src/main/assets/capacitor.config.json
           echo '{"plugins":[]}' > android/app/src/main/assets/capacitor.plugins.json
-
-      - name: Sync Capacitor native config and plugins
-        run: npx cap sync
 
       - name: Create local.properties
         working-directory: android

@@ -8,6 +8,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      ANDROID_HOME: /home/runner/android-sdk
+      ANDROID_SDK_ROOT: /home/runner/android-sdk
 
     steps:
       - name: Checkout
@@ -25,8 +28,21 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Download Android SDK command-line tools
+        run: |
+          mkdir -p $HOME/android-sdk/cmdline-tools
+          wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O /tmp/cmdline-tools.zip
+          unzip -q /tmp/cmdline-tools.zip -d $HOME/android-sdk/cmdline-tools
+          mv $HOME/android-sdk/cmdline-tools/cmdline-tools $HOME/android-sdk/cmdline-tools/latest
+
+      - name: Install Android SDK packages
+        run: |
+          export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin
+          # Accept licenses
+          yes | sdkmanager --licenses
+          # Install required packages (note: 'tools' package may not be available in modern SDK;
+          # use platform-tools and build-tools instead)
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" || true
 
       - name: Install dependencies
         run: npm ci
@@ -34,12 +50,30 @@ jobs:
       - name: Build web assets
         run: npm run build
 
-      - name: Sync Capacitor
-        run: npx cap sync android
+      - name: Copy web assets to Android
+        run: |
+          mkdir -p android/app/src/main/assets/public
+          cp -r dist/* android/app/src/main/assets/public/
+          echo '{"appId":"com.camiguin.market","appName":"Camiguin Market","webDir":"dist"}' > android/app/src/main/assets/capacitor.config.json
+          echo '{"plugins":[]}' > android/app/src/main/assets/capacitor.plugins.json
+
+      - name: Create local.properties
+        working-directory: android
+        run: echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      - name: Debug SDK setup
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          cat android/local.properties 2>/dev/null || echo "local.properties missing"
+          ls -la $ANDROID_HOME/ 2>/dev/null || echo "No ANDROID_HOME dir"
+          ls $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager 2>/dev/null || echo "sdkmanager not found"
 
       - name: Build APK (debug)
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon
+
+      - name: List APK files after build
+        run: find android/app/build/outputs -name "*.apk" -ls
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

@@ -355,7 +355,7 @@ export async function signInWithOAuth(provider: OAuthProvider): Promise<AuthResu
   try {
     // Appwrite OAuth redirects to the provider and returns via success/failure URL
     const successUrl = `${window.location.origin}/home`;
-    const failureUrl = `${window.location.origin}/login`;
+    const failureUrl = `${window.location.origin}/login?error=oauth_failed`;
     const result = account.createOAuth2Session(provider, successUrl, failureUrl);
     // If result is a string, it's the URL to redirect to
     if (typeof result === 'string') {

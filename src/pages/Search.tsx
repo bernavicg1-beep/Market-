@@ -1,12 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AppHeader, Page } from '../components/AppShell';
 import { ProductCard } from '../components/ProductCard';
-import { Button, EmptyState, IconButton, Notice } from '../components/ui';
+import { Button, Card, EmptyState, IconButton, Notice } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { useApp } from '../state/AppContext';
 
 type SortKey = 'popular' | 'price_asc' | 'price_desc' | 'newest';
+type ConditionFilter = 'all' | 'new' | 'used' | 'refurbished';
 
 const SORTS: Array<{ key: SortKey; label: string }> = [
   { key: 'popular', label: 'Most popular' },
@@ -15,21 +16,51 @@ const SORTS: Array<{ key: SortKey; label: string }> = [
   { key: 'newest', label: 'Newest' },
 ];
 
+const CONDITIONS: Array<{ key: ConditionFilter; label: string }> = [
+  { key: 'all', label: 'All conditions' },
+  { key: 'new', label: 'New' },
+  { key: 'used', label: 'Used' },
+  { key: 'refurbished', label: 'Refurbished' },
+];
+
 export function Search() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { products, categories } = useApp();
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [sort, setSort] = useState<SortKey>('popular');
+  const [condition, setCondition] = useState<ConditionFilter>('all');
+  const [priceMin, setPriceMin] = useState('');
+  const [priceMax, setPriceMax] = useState('');
+  const [showFilters, setShowFilters] = useState(false);
 
   const categoryId = params.get('cat') ?? '';
   const activeCategory = categories.find((category) => category.id === categoryId);
 
+  // Debounce search query (300ms)
+  const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    debounceTimer.current = setTimeout(() => {
+      setDebouncedQuery(query.trim());
+    }, 300);
+    return () => {
+      if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    };
+  }, [query]);
+
   const results = useMemo(() => {
-    const needle = query.trim().toLowerCase();
+    const needle = debouncedQuery.toLowerCase();
+    const minPrice = priceMin ? parseFloat(priceMin) : null;
+    const maxPrice = priceMax ? parseFloat(priceMax) : null;
+
     const filtered = products.filter((product) => {
       if (product.status !== 'active') return false;
       if (categoryId && product.categoryId !== categoryId) return false;
+      if (condition !== 'all' && product.condition !== condition) return false;
+      if (minPrice !== null && product.price < minPrice) return false;
+      if (maxPrice !== null && product.price > maxPrice) return false;
       if (!needle) return true;
       return (
         product.title.toLowerCase().includes(needle) ||
@@ -50,7 +81,7 @@ export function Search() {
           return b.sold - a.sold;
       }
     });
-  }, [categoryId, products, query, sort]);
+  }, [categoryId, products, debouncedQuery, sort, condition, priceMin, priceMax]);
 
   const setCategory = (id: string) => {
     const next = new URLSearchParams(params);
@@ -58,6 +89,18 @@ export function Search() {
     else next.delete('cat');
     setParams(next, { replace: true });
   };
+
+  const clearFilters = () => {
+    setQuery('');
+    setDebouncedQuery('');
+    setCondition('all');
+    setPriceMin('');
+    setPriceMax('');
+    setCategory('');
+    setSort('popular');
+  };
+
+  const hasActiveFilters = condition !== 'all' || priceMin || priceMax || categoryId || debouncedQuery;
 
   return (
     <Page header={<AppHeader title="Search" subtitle="Find island products" back />}>
@@ -95,27 +138,108 @@ export function Search() {
           ))}
         </div>
 
+        {/* Advanced filter toggle */}
+        <button
+          type="button"
+          className="link"
+          style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 13 }}
+          onClick={() => setShowFilters(!showFilters)}
+        >
+          <Icon name="chevronRight" size={14} />
+          {showFilters ? 'Hide filters' : 'Show filters'}
+          {hasActiveFilters && !showFilters ? (
+            <span style={{ color: 'var(--ocean, #0ea5e9)', marginLeft: 4 }}>•</span>
+          ) : null}
+        </button>
+
+        {showFilters && (
+          <Card>
+            <div className="stack stack--sm">
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <label className="tiny" style={{ minWidth: 60 }}>Condition</label>
+                <select
+                  className="select"
+                  value={condition}
+                  onChange={(event) => setCondition(event.target.value as ConditionFilter)}
+                  style={{ flex: 1, minHeight: 34, padding: '4px 32px 4px 10px', fontSize: 12 }}
+                >
+                  {CONDITIONS.map((c) => (
+                    <option key={c.key} value={c.key}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <label className="tiny" style={{ minWidth: 60 }}>Price</label>
+                <input
+                  type="number"
+                  className="input"
+                  placeholder="Min"
+                  value={priceMin}
+                  onChange={(event) => setPriceMin(event.target.value)}
+                  style={{ flex: 1, minHeight: 34, padding: '4px 8px', fontSize: 12 }}
+                />
+                <span className="tiny">to</span>
+                <input
+                  type="number"
+                  className="input"
+                  placeholder="Max"
+                  value={priceMax}
+                  onChange={(event) => setPriceMax(event.target.value)}
+                  style={{ flex: 1, minHeight: 34, padding: '4px 8px', fontSize: 12 }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <label className="tiny" style={{ minWidth: 60 }}>Sort by</label>
+                <select
+                  className="select"
+                  value={sort}
+                  onChange={(event) => setSort(event.target.value as SortKey)}
+                  style={{ flex: 1, minHeight: 34, padding: '4px 32px 4px 10px', fontSize: 12 }}
+                >
+                  {SORTS.map((option) => (
+                    <option key={option.key} value={option.key}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {hasActiveFilters && (
+                <Button variant="ghost" size="sm" onClick={clearFilters}>
+                  Clear all filters
+                </Button>
+              )}
+            </div>
+          </Card>
+        )}
+
         <div className="row row--between">
           <p className="tiny">
             {results.length} result{results.length === 1 ? '' : 's'}
             {activeCategory ? ` in ${activeCategory.name}` : ''}
           </p>
-          <select
-            className="select"
-            value={sort}
-            onChange={(event) => setSort(event.target.value as SortKey)}
-            aria-label="Sort results"
-            style={{ width: 'auto', minHeight: 34, padding: '4px 32px 4px 10px', fontSize: 12 }}
-          >
-            {SORTS.map((option) => (
-              <option key={option.key} value={option.key}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+          {!showFilters && (
+            <select
+              className="select"
+              value={sort}
+              onChange={(event) => setSort(event.target.value as SortKey)}
+              aria-label="Sort results"
+              style={{ width: 'auto', minHeight: 34, padding: '4px 32px 4px 10px', fontSize: 12 }}
+            >
+              {SORTS.map((option) => (
+                <option key={option.key} value={option.key}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
-        {query.trim() === '' && !categoryId ? (
+        {debouncedQuery === '' && !categoryId && condition === 'all' && !priceMin && !priceMax ? (
           <Notice icon="sparkles">
             Try <strong>lanzones</strong>, <strong>pastel</strong>, <strong>tablea</strong> or{' '}
             <strong>tote</strong>. Seller and product search will hit Appwrite indexes in Part 5.
@@ -126,8 +250,8 @@ export function Search() {
           <EmptyState
             icon="search"
             title="No products found"
-            body="Try a different keyword or clear the category filter. New listings appear after seller approval."
-            action={{ label: 'Clear filters', onClick: () => { setQuery(''); setCategory(''); } }}
+            body="Try a different keyword or clear the filters. New listings appear after seller approval."
+            action={{ label: 'Clear filters', onClick: clearFilters }}
           />
         ) : (
           <div className="stack stack--sm">

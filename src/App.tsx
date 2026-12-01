@@ -45,7 +45,7 @@ const handler = (event: any) => {
           const orderId = data.orderId as string | undefined;
           const threadId = data.threadId as string | undefined;
           if (type === 'new_order' || type === 'order_update') {
-            navigate(orderId ? `/orders` : '/orders');
+            navigate(orderId ? `/order/${orderId}` : '/orders');
           } else if (type === 'chat_message' && threadId) {
             navigate(`/chat/${threadId}`);
           } else if (type === 'chat_message') {

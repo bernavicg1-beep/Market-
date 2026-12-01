@@ -43,6 +43,7 @@ export interface User {
   location: string;
   joinedAt: string;
   verified: boolean;
+  mfaEnabled?: boolean;
 }
 
 export interface Category {

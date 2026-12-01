@@ -5,7 +5,7 @@ import { EmptyState, IconButton, Notice } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { formatPeso } from '../lib/format';
 import { useApp } from '../state/AppContext';
-import { getMessageText, isImageMessage } from '../types';
+import { getMessageText, isImageMessage, toUserId } from '../types';
 import type { ChatMessage } from '../types';
 import { subscribeToThreadMessages } from '../appwrite/chat';
 import { isAppwriteConfigured } from '../appwrite/config';
@@ -13,7 +13,7 @@ import { isAppwriteConfigured } from '../appwrite/config';
 export function Chat() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { threads, messages, setMessages, sendMessage, sendImageMessage, setTyping, markThreadRead, getProduct, getSeller } = useApp();
+  const { threads, messages, setMessages, sendMessage, sendImageMessage, setTyping, markThreadRead, getProduct, getSeller, user } = useApp();
   const [draft, setDraft] = useState('');
 
   const logRef = useRef<HTMLDivElement>(null);
@@ -43,12 +43,15 @@ export function Chat() {
     if (!id || !isAppwriteConfigured) return;
     const sub = subscribeToThreadMessages(id, (msg) => {
       setMessages((prev) => {
+        // Dedup: skip messages already in state
         if (prev.some((m) => m.id === msg.id)) return prev;
+        // Skip messages from the current user (already added optimistically)
+        if (msg.senderId && user?.id && msg.senderId === toUserId(user.id)) return prev;
         return [...prev, msg];
       });
     });
     return () => sub.unsubscribe();
-  }, [id, setMessages]);
+  }, [id, setMessages, user]);
 
   if (!thread) {
     return (
@@ -83,15 +86,45 @@ export function Chat() {
     setTyping(thread.id, value.trim().length > 0);
   };
 
-  const handleImageSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageSelect = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
-    // Create a local object URL for preview (in production, upload to Cloudinary first)
-    const url = URL.createObjectURL(file);
-    sendImageMessage(thread.id, url, file.name);
-
     // Reset file input
     if (fileInputRef.current) fileInputRef.current.value = '';
+
+    try {
+      const { getSignedUploadUrl, getOptimizedUrl } = await import('../lib/cloudinary');
+      const { uploadUrl, uploadPreset, folder } = getSignedUploadUrl({
+        folder: 'camiguin-market/chat',
+        uploadPreset: 'camiguin_market_products',
+      });
+
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('upload_preset', uploadPreset);
+      if (folder) formData.append('folder', folder);
+
+      const uploadResponse = await fetch(uploadUrl, {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (!uploadResponse.ok) {
+        const errText = await uploadResponse.text();
+        throw new Error(`Cloudinary upload failed: ${errText}`);
+      }
+
+      const result = await uploadResponse.json();
+      const publicId = result.public_id || `camiguin-market/chat/${Date.now()}`;
+      const cloudinaryUrl = getOptimizedUrl(publicId, { width: 600, quality: 80 });
+
+      sendImageMessage(thread.id, cloudinaryUrl, file.name);
+    } catch (err) {
+      console.error('Image upload failed:', err);
+      // Fallback to local object URL
+      const url = URL.createObjectURL(file);
+      sendImageMessage(thread.id, url, file.name);
+    }
   };
 
   const renderMessageBubble = (message: ChatMessage) => {

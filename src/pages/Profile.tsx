@@ -264,15 +264,15 @@ export function Profile() {
             onClick={() => {
               void (async () => {
                 try {
-                  await toggleMFA(true);
-                  showToast('MFA enabled — check your authenticator app', 'success');
+                  await toggleMFA(!user?.mfaEnabled);
+                  showToast(`MFA ${user?.mfaEnabled ? 'disabled' : 'enabled'} — ${user?.mfaEnabled ? 'authenticator removed' : 'check your authenticator app'}`, 'success');
                 } catch (err) {
-                  showToast(err instanceof Error ? err.message : 'Could not enable MFA');
+                  showToast(err instanceof Error ? err.message : 'Could not toggle MFA');
                 }
               })();
             }}
           >
-            {user?.role === 'admin' ? 'Admin (MFA not supported)' : 'Enable MFA'}
+            {user?.mfaEnabled ? 'Disable MFA' : 'Enable MFA'}
           </Button>
         </Card>
 

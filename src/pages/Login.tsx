@@ -3,7 +3,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button, Field, IconButton, Input, Notice } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { useApp } from '../state/AppContext';
-import { completePasswordReset, requestPasswordReset } from '../appwrite/auth';
+import { completePasswordReset, requestPasswordReset, signInWithOAuth } from '../appwrite/auth';
+import { OAuthProvider } from 'appwrite';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -205,6 +206,31 @@ export function Login() {
           <Button type="submit" variant="primary" size="lg" block disabled={authBusy}>
             {authBusy ? 'Signing in…' : 'Sign in'}
           </Button>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '8px 0' }}>
+            <div style={{ flex: 1, height: 1, background: 'var(--line, #e0e0e0)' }} />
+            <span className="tiny" style={{ color: 'var(--muted, #666)' }}>or continue with</span>
+            <div style={{ flex: 1, height: 1, background: 'var(--line, #e0e0e0)' }} />
+          </div>
+
+          <div style={{ display: 'flex', gap: 10 }}>
+            <Button
+              type="button"
+              variant="outline"
+              block
+              onClick={() => void signInWithOAuth(OAuthProvider.Google)}
+            >
+              Google
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              block
+              onClick={() => void signInWithOAuth(OAuthProvider.Facebook)}
+            >
+              Facebook
+            </Button>
+          </div>
 
           <button
             type="button"

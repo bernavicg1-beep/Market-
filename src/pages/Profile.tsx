@@ -5,7 +5,7 @@ import { Avatar, Badge, Button, Card, Field, Input, Notice } from '../components
 import { Icon } from '../components/Icon';
 import type { IconName } from '../components/Icon';
 import { useApp } from '../state/AppContext';
-import { confirmEmailVerification, sendEmailVerification } from '../appwrite/auth';
+import { confirmEmailVerification, sendEmailVerification, toggleMFA } from '../appwrite/auth';
 import { enablePushNotifications } from '../lib/onesignal';
 
 interface MenuEntry {
@@ -253,6 +253,29 @@ export function Profile() {
           ))}
         </div>
 
+                <Card>
+          <p className="h3">Two-factor authentication</p>
+          <p className="tiny" style={{ marginBottom: 12 }}>
+            Add an extra layer of security to your Appwrite account.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              void (async () => {
+                try {
+                  await toggleMFA(true);
+                  showToast('MFA enabled — check your authenticator app', 'success');
+                } catch (err) {
+                  showToast(err instanceof Error ? err.message : 'Could not enable MFA');
+                }
+              })();
+            }}
+          >
+            {user?.role === 'admin' ? 'Admin (MFA not supported)' : 'Enable MFA'}
+          </Button>
+        </Card>
+
         <Card>
           <div className="row row--between">
             <div>
@@ -287,6 +310,8 @@ export function Profile() {
         </Card>
 
         {user ? (
+
+
           <Button
             variant="danger"
             block

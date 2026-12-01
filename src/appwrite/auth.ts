@@ -10,6 +10,7 @@ import {
   isAppwriteConfigured,
   clearCachedJwt,
 } from './config';
+import { OAuthProvider, AuthenticatorType } from 'appwrite';
 import type { Role as AppRole, User } from '../types';
 
 /**
@@ -245,7 +246,7 @@ export async function signOutSession(): Promise<void> {
   }
 }
 
-/** Restore the session on app start. Returns null for guests or network errors. */
+/** Restore the session on app start. Returns null for users or network errors. */
 export async function getCurrentUser(): Promise<User | null> {
   if (!isAppwriteConfigured) return null;
 
@@ -342,6 +343,62 @@ export async function confirmEmailVerification(userId: string, secret: string): 
     }
 
     return { ok: true, user: mapUser(authUser) };
+  } catch (error) {
+    return { ok: false, error: authErrorMessage(error) };
+  }
+}
+
+/** Sign in with OAuth2 provider (Google/Facebook). Redirects to OAuth flow. */
+export async function signInWithOAuth(provider: OAuthProvider): Promise<AuthResult> {
+  if (!isAppwriteConfigured) return { ok: false, error: authErrorMessage(null) };
+
+  try {
+    // Appwrite OAuth redirects to the provider and returns via success/failure URL
+    const successUrl = `${window.location.origin}/home`;
+    const failureUrl = `${window.location.origin}/login?error=oauth_failed`;
+    const result = account.createOAuth2Session(provider, successUrl, failureUrl);
+    // If result is a string, it's the URL to redirect to
+    if (typeof result === 'string') {
+      window.location.href = result;
+      return { ok: true };
+    }
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: authErrorMessage(error) };
+  }
+}
+
+/** Enable or disable MFA on the account. */
+export async function toggleMFA(mfaEnabled: boolean): Promise<AuthResult> {
+  if (!isAppwriteConfigured) return { ok: false, error: authErrorMessage(null) };
+
+  try {
+    const result = await account.updateMFA({ mfa: mfaEnabled });
+    return { ok: true, user: mapUser(result) };
+  } catch (error) {
+    return { ok: false, error: authErrorMessage(error) };
+  }
+}
+
+/** Add an authenticator app to be used as an MFA factor. */
+export async function addMFAAuthenticator(): Promise<AuthResult> {
+  if (!isAppwriteConfigured) return { ok: false, error: authErrorMessage(null) };
+
+  try {
+    await account.createMFAAuthenticator({ type: AuthenticatorType.Totp });
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: authErrorMessage(error) };
+  }
+}
+
+/** Verify an authenticator app after adding it using the createMfaAuthenticator method. */
+export async function verifyMFAAuthenticator(code: string): Promise<AuthResult> {
+  if (!isAppwriteConfigured) return { ok: false, error: authErrorMessage(null) };
+
+  try {
+    await account.updateMFAAuthenticator({ type: AuthenticatorType.Totp, otp: code });
+    return { ok: true };
   } catch (error) {
     return { ok: false, error: authErrorMessage(error) };
   }

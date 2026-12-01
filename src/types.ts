@@ -43,6 +43,7 @@ export interface User {
   location: string;
   joinedAt: string;
   verified: boolean;
+  mfaEnabled?: boolean;
 }
 
 export interface Category {
@@ -124,23 +125,123 @@ export interface Order {
   deliveryAddress?: string;
 }
 
+/* ------------------------------------------------------------------ */
+/* Chat & Realtime Types (Appwrite Realtime)                               */
+/* ------------------------------------------------------------------ */
+
+/** Branded type for chat thread IDs — prevents mixing with other IDs. */
+type Brand<T, B extends string> = T & { readonly __brand: B };
+export type ChatThreadId = Brand<string, 'ChatThreadId'>;
+export type MessageId = Brand<string, 'MessageId'>;
+export type UserId = Brand<string, 'UserId'>;
+
+/** Branded type constructors. */
+export const toChatThreadId = (id: string): ChatThreadId => id as ChatThreadId;
+export const toMessageId = (id: string): MessageId => id as MessageId;
+export const toUserId = (id: string): UserId => id as UserId;
+
+/** Chat message delivery/read status. */
+export type MessageStatus = 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
+
+/** Message content type — discriminated union. */
+export type ChatMessageContent =
+  | { kind: 'text'; text: string }
+  | { kind: 'image'; url: string; alt?: string; width?: number; height?: number }
+  | { kind: 'typing'; isTyping: boolean }
+  | { kind: 'read_receipt'; messageId: string; readAt: string };
+
+/** Discriminated union for chat messages with branded IDs. */
+export interface ChatMessage {
+  id: MessageId;
+  threadId: ChatThreadId;
+  from: 'me' | 'them';
+  content: ChatMessageContent;
+  at: string;
+  status: MessageStatus;
+  /** Optional sender ID for realtime sync. */
+  senderId?: UserId;
+}
+
+/** Chat thread with realtime metadata. */
 export interface ChatThread {
-  id: string;
+  id: ChatThreadId;
   productId: string;
   sellerId: string;
   buyerName: string;
+  buyerId?: UserId;
+  sellerUserId?: UserId;
   lastMessage: string;
   lastAt: string;
   unread: number;
+  /** Typing state for the other participant. */
+  typingParticipant?: string;
+  /** Last read message ID by the current user. */
+  lastReadMessageId?: MessageId;
 }
 
-export interface ChatMessage {
-  id: string;
-  threadId: string;
-  from: 'me' | 'them';
-  text: string;
-  at: string;
+/** Chat event types for Appwrite Realtime. */
+export type ChatEventType =
+  | 'message_created'
+  | 'message_updated'
+  | 'typing_started'
+  | 'typing_stopped'
+  | 'read_receipt'
+  | 'thread_created';
+
+/** Payload for chat realtime events. */
+export interface ChatRealtimeEvent {
+  type: ChatEventType;
+  threadId: ChatThreadId;
+  payload: ChatMessage | ChatThread | { userId: string; isTyping: boolean };
+  timestamp: string;
 }
+
+/** Type guards for message content discrimination. */
+export function isTextMessage(msg: ChatMessage): msg is ChatMessage & { content: { kind: 'text'; text: string } } {
+  return msg.content.kind === 'text';
+}
+
+export function isImageMessage(msg: ChatMessage): msg is ChatMessage & { content: { kind: 'image'; url: string } } {
+  return msg.content.kind === 'image';
+}
+
+export function isTypingEvent(msg: ChatMessage): msg is ChatMessage & { content: { kind: 'typing'; isTyping: boolean } } {
+  return msg.content.kind === 'typing';
+}
+
+export function isReadReceipt(msg: ChatMessage): msg is ChatMessage & { content: { kind: 'read_receipt'; messageId: string; readAt: string } } {
+  return msg.content.kind === 'read_receipt';
+}
+
+/** Extract text from any message content type. */
+export function getMessageText(msg: ChatMessage): string {
+  switch (msg.content.kind) {
+    case 'text':
+      return msg.content.text;
+    case 'image':
+      return msg.content.alt ?? '[Image]';
+    case 'typing':
+      return msg.content.isTyping ? 'typing...' : '';
+    case 'read_receipt':
+      return '[Read receipt]';
+    default: {
+      const _exhaustive: never = msg.content;
+      throw new Error(`Unhandled message content: ${_exhaustive}`);
+    }
+  }
+}
+
+/** Deep readonly utility for immutable chat state. */
+export type DeepReadonly<T> = {
+  readonly [K in keyof T]: T[K] extends object ? DeepReadonly<T[K]> : T[K];
+};
+
+/** Chat state snapshot for realtime sync. */
+export type ChatStateSnapshot = DeepReadonly<{
+  threads: ChatThread[];
+  messages: ChatMessage[];
+  typingStates: Record<string, boolean>;
+}>;
 
 export interface AppNotification {
   id: string;

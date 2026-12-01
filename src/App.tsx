@@ -20,6 +20,7 @@ import { Storefront } from './pages/Storefront';
 import { SellerDashboard } from './pages/SellerDashboard';
 import { SellerProductEditor } from './pages/SellerProductEditor';
 import { Onboarding } from './pages/Onboarding';
+import { SellerOnboarding } from './pages/SellerOnboarding';
 import { Profile } from './pages/Profile';
 import { Notifications } from './pages/Notifications';
 import { AdminDashboard } from './pages/AdminDashboard';
@@ -44,7 +45,7 @@ const handler = (event: any) => {
           const orderId = data.orderId as string | undefined;
           const threadId = data.threadId as string | undefined;
           if (type === 'new_order' || type === 'order_update') {
-            navigate(orderId ? `/orders` : '/orders');
+            navigate(orderId ? `/order/${orderId}` : '/orders');
           } else if (type === 'chat_message' && threadId) {
             navigate(`/chat/${threadId}`);
           } else if (type === 'chat_message') {
@@ -122,6 +123,7 @@ export function App() {
           <Route path="/seller/product/new" element={<SellerProductEditor />} />
           <Route path="/seller/product/:id" element={<SellerProductEditor />} />
           <Route path="/onboarding" element={<Onboarding />} />
+          <Route path="/onboarding/seller" element={<SellerOnboarding />} />
           <Route path="/profile" element={<Profile />} />
           <Route path="/notifications" element={<Notifications />} />
           <Route path="/admin" element={<AdminDashboard />} />

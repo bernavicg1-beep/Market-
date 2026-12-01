@@ -54,12 +54,9 @@ jobs:
 
       - name: Sync Capacitor
         env:
-          ANDROID_HOME: ${{ env.ANDROID_HOME }}
-          ANDROID_SDK_ROOT: ${{ env.ANDROID_SDK_ROOT }}
-        run: |-
-          export ANDROID_HOME=${{ env.ANDROID_HOME }}
-          export ANDROID_SDK_ROOT=${{ env.ANDROID_SDK_ROOT }}
-          npx cap sync android
+          ANDROID_HOME: $HOME/android-sdk
+          ANDROID_SDK_ROOT: $HOME/android-sdk
+        run: npx cap sync android 2>&1
 
       - name: Build APK (debug)
         working-directory: android

@@ -246,7 +246,7 @@ export async function signOutSession(): Promise<void> {
   }
 }
 
-/** Restore the session on app start. Returns null for guests or network errors. */
+/** Restore the session on app start. Returns null for users or network errors. */
 export async function getCurrentUser(): Promise<User | null> {
   if (!isAppwriteConfigured) return null;
 

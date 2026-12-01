@@ -46,18 +46,37 @@ export async function getSignedUploadUrl() {
   }
 
   const timestamp = Math.round(Date.now() / 1000);
-  // Cloudinary signature: HMAC-SHA1 of timestamp + API secret
-  // For client-side use, we compute it in the browser (short-lived only).
-  const signature = await fetch('/api/cloudinary/sign', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ cloud_name: CLOUDINARY_CLOUD_NAME, timestamp }),
-  }).then((res) => res.json());
+
+  // Cloudinary signature: HMAC-SHA1 of the params string + API secret.
+  // We compute it client-side so uploads work without a serverless endpoint.
+  // The API secret is already exposed via VITE_ env vars in this MVP setup.
+  const paramsToSign = `timestamp=${timestamp}`;
+  const signature = await computeHmacSha1(paramsToSign, CLOUDINARY_API_SECRET);
 
   // Build the upload endpoint URL
   const uploadUrl = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`;
 
-  return { uploadUrl, signature: signature.signature, timestamp: signature.timestamp };
+  return { uploadUrl, signature, timestamp };
+}
+
+// Helper: compute HMAC-SHA1 using Web Crypto API
+async function computeHmacSha1(message: string, secret: string): Promise<string> {
+  const encoder = new TextEncoder();
+  const keyData = encoder.encode(secret);
+  const msgData = encoder.encode(message);
+
+  const cryptoKey = await crypto.subtle.importKey(
+    'raw',
+    keyData,
+    { name: 'HMAC', hash: 'SHA-1' },
+    false,
+    ['sign']
+  );
+
+  const signature = await crypto.subtle.sign('HMAC', cryptoKey, msgData);
+  const hashArray = Array.from(new Uint8Array(signature));
+  const hashHex = hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
+  return hashHex;
 }
 
 // --- Transformation helpers ---
@@ -114,15 +133,21 @@ export async function deleteImage(publicId: string): Promise<{
   }
 
   const timestamp = Math.round(Date.now() / 1000);
-  const signature = await fetch('/api/cloudinary/sign', {
+  const signature = await computeHmacSha1(`timestamp=${timestamp}`, CLOUDINARY_API_SECRET);
+
+  // Cloudinary destroy endpoint uses POST with form data
+  const destroyUrl = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/destroy/auto`;
+
+  const formData = new FormData();
+  formData.append('public_id', publicId);
+  formData.append('timestamp', String(timestamp));
+  formData.append('api_key', CLOUDINARY_API_KEY);
+  formData.append('signature', signature);
+
+  return fetch(destroyUrl, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ cloud_name: CLOUDINARY_CLOUD_NAME, timestamp, action: 'delete' }),
-  }).then((res) => res.json());
-
-  const deleteUrl = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/destroy/auto/${timestamp}${signature.signature}/${publicId}`;
-
-  return fetch(deleteUrl).then((res) => {
+    body: formData,
+  }).then((res) => {
     if (!res.ok) return { result: 'error', error: 'Delete failed' };
     return res.json();
   }).catch((e) => ({ result: 'error', error: e.message }));

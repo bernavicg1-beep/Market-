@@ -1,4 +1,4 @@
-import { Account, Client, Databases, Functions, ID, Permission, Query, Role, Storage } from 'appwrite';
+import { Account, Client, Databases, Functions, ID, Permission, Query, Realtime, Role, Storage } from 'appwrite';
 
 /**
  * Appwrite client shared by the app.
@@ -24,6 +24,7 @@ export const databases = new Databases(client);
 export const storage = new Storage(client);
 
 export const functions = new Functions(client);
+export const realtime = new Realtime(client);
 export { client, ID, Permission, Query, Role };
 
 interface CachedJwt {

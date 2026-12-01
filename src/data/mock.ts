@@ -8,6 +8,7 @@ import type {
   Seller,
   User,
 } from '../types';
+import { toChatThreadId, toMessageId } from '../types';
 
 export const DEMO_USERS: Record<'buyer' | 'seller' | 'admin', User> = {
   buyer: {
@@ -386,7 +387,7 @@ export const ORDERS: Order[] = [
 
 export const CHAT_THREADS: ChatThread[] = [
   {
-    id: 'thr_1',
+    id: toChatThreadId('thr_1'),
     productId: 'prd_pastel',
     sellerId: 'sel_nene',
     buyerName: 'Nene’s Camiguin Delicacies',
@@ -395,7 +396,7 @@ export const CHAT_THREADS: ChatThread[] = [
     unread: 2,
   },
   {
-    id: 'thr_2',
+    id: toChatThreadId('thr_2'),
     productId: 'prd_lanzones',
     sellerId: 'sel_lanzones',
     buyerName: 'Mambajao Lanzones Farm',
@@ -404,7 +405,7 @@ export const CHAT_THREADS: ChatThread[] = [
     unread: 0,
   },
   {
-    id: 'thr_3',
+    id: toChatThreadId('thr_3'),
     productId: 'prd_tote',
     sellerId: 'sel_handmade',
     buyerName: 'Isla Handmade Studio',
@@ -416,39 +417,44 @@ export const CHAT_THREADS: ChatThread[] = [
 
 export const CHAT_MESSAGES: ChatMessage[] = [
   {
-    id: 'msg_1',
-    threadId: 'thr_1',
+    id: toMessageId('msg_1'),
+    threadId: toChatThreadId('thr_1'),
     from: 'them',
-    text: 'Hi! Thanks for ordering our pastel. How many boxes do you need?',
+    content: { kind: 'text', text: 'Hi! Thanks for ordering our pastel. How many boxes do you need?' },
     at: '09:30',
+    status: 'read',
   },
   {
-    id: 'msg_2',
-    threadId: 'thr_1',
+    id: toMessageId('msg_2'),
+    threadId: toChatThreadId('thr_1'),
     from: 'me',
-    text: 'Hello! I ordered 2 boxes. Can you deliver to Mambajao tomorrow?',
+    content: { kind: 'text', text: 'Hello! I ordered 2 boxes. Can you deliver to Mambajao tomorrow?' },
     at: '09:35',
+    status: 'read',
   },
   {
-    id: 'msg_3',
-    threadId: 'thr_1',
+    id: toMessageId('msg_3'),
+    threadId: toChatThreadId('thr_1'),
     from: 'them',
-    text: 'Yes, we can deliver to your hotel tomorrow morning.',
+    content: { kind: 'text', text: 'Yes, we can deliver to your hotel tomorrow morning.' },
     at: '09:42',
+    status: 'delivered',
   },
   {
-    id: 'msg_4',
-    threadId: 'thr_2',
+    id: toMessageId('msg_4'),
+    threadId: toChatThreadId('thr_2'),
     from: 'them',
-    text: 'The new harvest is sweeter this week 🍇',
+    content: { kind: 'text', text: 'The new harvest is sweeter this week 🍇' },
     at: '16:10',
+    status: 'delivered',
   },
   {
-    id: 'msg_5',
-    threadId: 'thr_3',
+    id: toMessageId('msg_5'),
+    threadId: toChatThreadId('thr_3'),
     from: 'them',
-    text: 'Sending you a photo of the finished bag.',
+    content: { kind: 'image', url: '/images/tote.jpg', alt: 'Finished bag', width: 400, height: 300 },
     at: '11:02',
+    status: 'delivered',
   },
 ];
 

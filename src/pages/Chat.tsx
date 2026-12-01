@@ -5,24 +5,50 @@ import { EmptyState, IconButton, Notice } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { formatPeso } from '../lib/format';
 import { useApp } from '../state/AppContext';
+import { getMessageText, isImageMessage } from '../types';
+import type { ChatMessage } from '../types';
+import { subscribeToThreadMessages } from '../appwrite/chat';
+import { isAppwriteConfigured } from '../appwrite/config';
 
 export function Chat() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { threads, messages, sendMessage, getProduct, getSeller } = useApp();
+  const { threads, messages, setMessages, sendMessage, sendImageMessage, setTyping, markThreadRead, getProduct, getSeller } = useApp();
   const [draft, setDraft] = useState('');
-  const logRef = useRef<HTMLDivElement>(null);
 
-  const thread = threads.find((item) => item.id === id);
+  const logRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   const threadMessages = useMemo(
     () => messages.filter((message) => message.threadId === id),
     [messages, id],
   );
 
+  const thread = threads.find((item) => item.id === id);
+
   useEffect(() => {
     const node = logRef.current;
     if (node) node.scrollTop = node.scrollHeight;
   }, [threadMessages.length]);
+
+  // Mark thread as read when viewing
+  useEffect(() => {
+    if (id) {
+      markThreadRead(id);
+    }
+  }, [id, markThreadRead]);
+
+  // Subscribe to realtime messages for this thread
+  useEffect(() => {
+    if (!id || !isAppwriteConfigured) return;
+    const sub = subscribeToThreadMessages(id, (msg) => {
+      setMessages((prev) => {
+        if (prev.some((m) => m.id === msg.id)) return prev;
+        return [...prev, msg];
+      });
+    });
+    return () => sub.unsubscribe();
+  }, [id, setMessages]);
 
   if (!thread) {
     return (
@@ -50,6 +76,42 @@ export function Chat() {
     if (!draft.trim()) return;
     sendMessage(thread.id, draft);
     setDraft('');
+  };
+
+  const handleTyping = (value: string) => {
+    setDraft(value);
+    setTyping(thread.id, value.trim().length > 0);
+  };
+
+  const handleImageSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    // Create a local object URL for preview (in production, upload to Cloudinary first)
+    const url = URL.createObjectURL(file);
+    sendImageMessage(thread.id, url, file.name);
+
+    // Reset file input
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const renderMessageBubble = (message: ChatMessage) => {
+    const isMe = message.from === 'me';
+    const text = getMessageText(message);
+    const statusClass = message.status === 'read' ? 'bubble--read' : message.status === 'sent' ? 'bubble--sent' : '';
+    return (
+      <div key={message.id} className={`bubble bubble--${isMe ? 'me' : 'them'} ${statusClass}`}>
+        {isImageMessage(message) ? (
+          <img src={message.content.url} alt={message.content.alt ?? ''} className="bubble__image" style={{ maxWidth: 200, borderRadius: 8 }} />
+        ) : (
+          <span className="bubble__text">{text}</span>
+        )}
+        <span className="bubble__time">
+          {message.at}
+          {isMe && message.status === 'read' && <span style={{ marginLeft: 4, fontSize: 10, opacity: 0.7 }}>✓✓</span>}
+          {isMe && message.status === 'sent' && <span style={{ marginLeft: 4, fontSize: 10, opacity: 0.7 }}>✓</span>}
+        </span>
+      </div>
+    );
   };
 
   return (
@@ -94,22 +156,47 @@ export function Chat() {
           <Notice icon="lock">
             This conversation is about one product only. Keep payments inside the checkout flow.
           </Notice>
-          {threadMessages.map((message) => (
-            <div key={message.id} className={`bubble bubble--${message.from}`}>
-              {message.text}
-              <span className="bubble__time">{message.at}</span>
+          {threadMessages.map(renderMessageBubble)}
+
+          {/* Typing indicator */}
+          {thread.typingParticipant && (
+            <div style={{ marginTop: 8, padding: '6px 10px', background: 'var(--surface-secondary, #f0f0f0)', borderRadius: 8, display: 'inline-block' }}>
+              <span style={{ fontSize: 12, color: 'var(--muted, #666)' }}>
+                {thread.typingParticipant} is typing...
+              </span>
             </div>
-          ))}
+          )}
         </div>
 
         <form className="chat-composer" onSubmit={send}>
           <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            style={{ display: 'none' }}
+            onChange={handleImageSelect}
+          />
+          <button
+            type="button"
+            className="chat-send"
+            aria-label="Attach image"
+            onClick={() => fileInputRef.current?.click()}
+            style={{ background: 'var(--surface-secondary, #e0e0e0)' }}
+          >
+            <Icon name="camera" size={19} />
+          </button>
+          <input
             value={draft}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => handleTyping(event.target.value)}
             placeholder="Ask about stock, pickup or delivery…"
             aria-label="Message"
           />
-          <button type="submit" className="chat-send" aria-label="Send message" disabled={!draft.trim()}>
+          <button
+            type="submit"
+            className="chat-send"
+            aria-label="Send message"
+            disabled={!draft.trim()}
+          >
             <Icon name="arrowRight" size={19} />
           </button>
         </form>

@@ -1,11 +1,31 @@
+import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AppHeader, Page } from '../components/AppShell';
 import { Card, DemoNotice, EmptyState } from '../components/ui';
 import { useApp } from '../state/AppContext';
+import { subscribeToThreads } from '../appwrite/chat';
+import { isAppwriteConfigured } from '../appwrite/config';
 
 export function ChatList() {
   const navigate = useNavigate();
-  const { threads, getProduct, getSeller } = useApp();
+  const { threads, setThreads, getProduct, getSeller, user } = useApp();
+
+  // Subscribe to realtime thread updates
+  useEffect(() => {
+    if (!isAppwriteConfigured || !user?.id) return;
+    const sub = subscribeToThreads(user.id, (thread) => {
+      setThreads((prev) => {
+        const idx = prev.findIndex((t) => t.id === thread.id);
+        if (idx >= 0) {
+          const updated = [...prev];
+          updated[idx] = { ...updated[idx], ...thread };
+          return updated;
+        }
+        return [thread, ...prev];
+      });
+    });
+    return () => sub.unsubscribe();
+  }, [user?.id]);
 
   return (
     <Page header={<AppHeader title="Messages" subtitle="Product-specific conversations" />}>

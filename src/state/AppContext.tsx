@@ -35,6 +35,11 @@ import {
 import { ensureSellerProfile } from '../appwrite/sellers';
 import { PLACEHOLDER_PRODUCT_PHOTO } from '../lib/media';
 import { loginOneSignalUser, logoutOneSignalUser } from '../lib/onesignal';
+import {
+  toChatThreadId,
+  toMessageId,
+  toUserId,
+} from '../types';
 import type {
   AppNotification,
   CartLine,
@@ -42,6 +47,7 @@ import type {
   ChatMessage,
   ChatThread,
   CancellationReason,
+  MessageStatus,
   Order,
   OrderStatus,
   OrderStatusChange,
@@ -92,7 +98,9 @@ interface AppContextValue {
   deliveryFee: number;
   favorites: string[];
   threads: ChatThread[];
+  setThreads: React.Dispatch<React.SetStateAction<ChatThread[]>>;
   messages: ChatMessage[];
+  setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
   notifications: AppNotification[];
   unreadNotifications: number;
   toasts: Toast[];
@@ -113,6 +121,9 @@ interface AppContextValue {
   addProduct: (input: NewProductInput) => Product;
   updateProduct: (id: string, patch: Partial<Product>) => void;
   sendMessage: (threadId: string, text: string) => void;
+  sendImageMessage: (threadId: string, imageUrl: string, alt?: string) => void;
+  setTyping: (threadId: string, isTyping: boolean) => void;
+  markThreadRead: (threadId: string) => void;
   markAllNotificationsRead: () => void;
   markNotificationRead: (id: string) => void;
   updateOrderStatus: (orderId: string, newStatus: OrderStatus, buyerId?: string, buyerName?: string) => void;
@@ -689,25 +700,55 @@ const placeOrder = useCallback(
     [showToast],
   );
 
-  const sendMessage = useCallback((threadId: string, text: string) => {
+    const sendMessage = useCallback((threadId: string, text: string) => {
     const trimmed = text.trim();
     if (!trimmed) return;
     const at = new Date().toLocaleTimeString('en-PH', {
       hour: 'numeric',
       minute: '2-digit',
     });
+    const msgId = toMessageId(`msg_${Date.now()}`);
+    const threadIdBranded = toChatThreadId(threadId);
     setMessages((current) => [
       ...current,
-      { id: `msg_${Date.now()}`, threadId, from: 'me', text: trimmed, at },
+      {
+        id: msgId,
+        threadId: threadIdBranded,
+        from: 'me',
+        content: { kind: 'text', text: trimmed },
+        at,
+        status: 'sent' as MessageStatus,
+        senderId: user?.id ? toUserId(user.id) : undefined,
+      },
     ]);
     setThreads((current) =>
       current.map((thread) =>
-        thread.id === threadId ? { ...thread, lastMessage: trimmed, lastAt: at, unread: 0 } : thread,
+        thread.id === threadIdBranded ? { ...thread, lastMessage: trimmed, lastAt: at, unread: 0 } : thread,
       ),
     );
 
+    // Persist to Appwrite if configured
+    if (isAppwriteConfigured && user?.id) {
+      void (async () => {
+        try {
+          const { sendAppwriteMessage } = await import('../appwrite/chat');
+          await sendAppwriteMessage(threadId, user.id, trimmed);
+          // Update message status to delivered
+          setMessages((prev) =>
+            prev.map((m) => (m.id === msgId ? { ...m, status: 'delivered' as MessageStatus } : m)),
+          );
+        } catch (err) {
+          console.error('Failed to persist message:', err);
+          // Mark as failed
+          setMessages((prev) =>
+            prev.map((m) => (m.id === msgId ? { ...m, status: 'failed' as MessageStatus } : m)),
+          );
+        }
+      })();
+    }
+
     // Trigger push notification to seller about the new chat message
-    const thread = threads.find((t) => t.id === threadId);
+    const thread = threads.find((t) => t.id === threadIdBranded);
     const seller = sellersState.find((s) => s.id === thread?.sellerId);
     if (seller?.userId) {
       void sendPushNotification({
@@ -717,7 +758,95 @@ const placeOrder = useCallback(
         message: trimmed,
       });
     }
-  }, [threads, sellersState, sendPushNotification]);
+  }, [threads, sellersState, sendPushNotification, user]);
+
+  /**
+   * Send an image message in a chat thread.
+   */
+  const sendImageMessage = useCallback(
+    (threadId: string, imageUrl: string, alt?: string) => {
+      const at = new Date().toLocaleTimeString('en-PH', {
+        hour: 'numeric',
+        minute: '2-digit',
+      });
+      const msgId = toMessageId(`msg_${Date.now()}`);
+      const threadIdBranded = toChatThreadId(threadId);
+      setMessages((current) => [
+        ...current,
+        {
+          id: msgId,
+          threadId: threadIdBranded,
+          from: 'me',
+          content: { kind: 'image', url: imageUrl, alt },
+          at,
+          status: 'sent' as MessageStatus,
+          senderId: user?.id ? toUserId(user.id) : undefined,
+        },
+      ]);
+      setThreads((current) =>
+        current.map((thread) =>
+          thread.id === threadIdBranded
+            ? { ...thread, lastMessage: '[Image]', lastAt: at, unread: 0 }
+            : thread,
+        ),
+      );
+
+      // Persist to Appwrite if configured
+      if (isAppwriteConfigured && user?.id) {
+        void (async () => {
+          try {
+            const { sendAppwriteMessage } = await import('../appwrite/chat');
+            await sendAppwriteMessage(threadId, user.id, alt ?? '[Image]', imageUrl);
+            setMessages((prev) =>
+              prev.map((m) => (m.id === msgId ? { ...m, status: 'delivered' as MessageStatus } : m)),
+            );
+          } catch (err) {
+            console.error('Failed to persist image message:', err);
+            setMessages((prev) =>
+              prev.map((m) => (m.id === msgId ? { ...m, status: 'failed' as MessageStatus } : m)),
+            );
+          }
+        })();
+      }
+    },
+    [user],
+  );
+
+  /**
+   * Set typing indicator for a thread.
+   */
+  const setTyping = useCallback(
+    (threadId: string, isTyping: boolean) => {
+      const threadIdBranded = toChatThreadId(threadId);
+      setThreads((current) =>
+        current.map((thread) =>
+          thread.id === threadIdBranded
+            ? { ...thread, typingParticipant: isTyping ? (user?.name ?? 'Someone') : undefined }
+            : thread,
+        ),
+      );
+    },
+    [user],
+  );
+
+  /**
+   * Mark messages as read in a thread.
+   */
+  const markThreadRead = useCallback((threadId: string) => {
+    const threadIdBranded = toChatThreadId(threadId);
+    setMessages((current) =>
+      current.map((msg) =>
+        msg.threadId === threadIdBranded && msg.from !== 'me'
+          ? { ...msg, status: 'read' as MessageStatus }
+          : msg,
+      ),
+    );
+    setThreads((current) =>
+      current.map((thread) =>
+        thread.id === threadIdBranded ? { ...thread, unread: 0 } : thread,
+      ),
+    );
+  }, []);
 
   const markAllNotificationsRead = useCallback(() => {
     setNotifications((current) => current.map((item) => ({ ...item, read: true })));
@@ -748,7 +877,9 @@ const placeOrder = useCallback(
       deliveryFee: DELIVERY_FEE,
       favorites,
       threads,
+      setThreads,
       messages,
+      setMessages,
       notifications,
       unreadNotifications,
       toasts,
@@ -769,6 +900,7 @@ const placeOrder = useCallback(
       addProduct,
       updateProduct,
       sendMessage,
+      sendImageMessage,
       updateOrderStatus,
       cancelOrder,
       getOrderById,
@@ -777,6 +909,8 @@ const placeOrder = useCallback(
       markNotificationRead,
       showToast,
       sendPushNotification,
+      setTyping,
+      markThreadRead,
     }),
     [
       user,
@@ -791,7 +925,9 @@ const placeOrder = useCallback(
       subtotal,
       favorites,
       threads,
+      setThreads,
       messages,
+      setMessages,
       notifications,
       unreadNotifications,
       toasts,
@@ -812,6 +948,7 @@ const placeOrder = useCallback(
       addProduct,
       updateProduct,
       sendMessage,
+      sendImageMessage,
       updateOrderStatus,
       cancelOrder,
       getOrderById,
@@ -820,6 +957,8 @@ const placeOrder = useCallback(
       markNotificationRead,
       showToast,
       sendPushNotification,
+      setTyping,
+      markThreadRead,
     ],
   );
 

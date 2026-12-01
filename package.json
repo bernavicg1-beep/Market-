@@ -1,0 +1,51 @@
+{
+  "name": "camiguin-market",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Camiguin Online Market (COM) — Shop Local. Support Camiguin.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "npm run typecheck:app",
+    "typecheck:app": "tsc -p tsconfig.app.json",
+    "typecheck:web": "tsc -p tsconfig.web.json",
+    "typecheck:worker": "tsc -p tsconfig.worker.json",
+    "cap:sync": "npx cap sync android",
+    "cap:copy": "npx cap copy android",
+    "setup:appwrite": "node scripts/setup-appwrite.mjs",
+    "setup:appwrite:dry": "node scripts/setup-appwrite.mjs --dry-run",
+    "setup:appwrite:verify": "node scripts/verify-appwrite.mjs",
+    "check:appwrite-key": "node scripts/check-appwrite-key.mjs",
+    "seed:catalog": "node scripts/seed-catalog.mjs",
+    "seed:catalog:dry": "node scripts/seed-catalog.mjs --dry-run",
+    "setup:media": "node scripts/setup-media.mjs",
+    "setup:media:dry": "node scripts/setup-media.mjs --dry-run",
+    "setup:onesignal": "node scripts/setup-onesignal.mjs",
+    "setup:onesignal:dry": "node scripts/setup-onesignal.mjs --dry-run"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1181.0",
+    "@aws-sdk/s3-request-presigner": "^3.1181.0",
+    "@capacitor/android": "^9.0.0",
+    "@capacitor/core": "^9.0.0",
+    "appwrite": "^29.5.0",
+    "node-appwrite": "^32.5.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-onesignal": "^3.5.6",
+    "react-router-dom": "^7.18.7",
+    "uuid": "^14.0.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.0.0",
+    "@cloudflare/workers-types": "^5.20261129.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "wrangler": "^4.169.1"
+  }
+}

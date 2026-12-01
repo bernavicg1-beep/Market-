@@ -79,13 +79,20 @@ export function authErrorMessage(error: unknown): string {
   if (error instanceof AppwriteException) {
     switch (error.code) {
       case 401:
-        return 'Incorrect email or password. Please try again.';
+        if (error.type === 'user_session_already_exists') {
+          return 'A session is already active on this device. Sign out first, then try again.';
+        }
+        // Keep the real Appwrite reason visible instead of hiding every 401
+        // behind a "wrong password" message.
+        return error.type === 'user_invalid_credentials' || !error.message
+          ? 'Incorrect email or password. Please try again.'
+          : error.message;
       case 403:
         return 'This action is not allowed for your account.';
       case 409:
         return 'An account with this email already exists. Sign in instead.';
       case 429:
-        return 'Too many attempts. Wait a minute and try again.';
+        return 'Too many attempts. Appwrite is rate limiting this network — wait a few minutes, then try once.';
       default:
         return error.code === 0
           ? 'Cannot reach Appwrite. Check your internet connection and try again.'
@@ -179,11 +186,27 @@ async function ensureProfile(
   }
 }
 
+const isSessionAlreadyActive = (error: unknown): boolean =>
+  error instanceof AppwriteException && error.type === 'user_session_already_exists';
+
+/** Drop a stale session left on this device; a live session blocks new sign-ins. */
+async function clearActiveSession(): Promise<void> {
+  try {
+    await account.deleteSession({ sessionId: 'current' });
+  } catch {
+    // Nothing to clear.
+  }
+}
+
 /** Create the Appwrite account, start a session and write the profile document. */
 export async function registerAccount(input: RegisterInput): Promise<AuthResult> {
   if (!isAppwriteConfigured) return { ok: false, error: authErrorMessage(null) };
 
   try {
+    // A leftover session from an earlier attempt makes Appwrite reject both
+    // account creation and session creation, so clear it first.
+    await clearActiveSession();
+
     await account.create({
       userId: ID.unique(),
       email: input.email.trim(),
@@ -191,10 +214,20 @@ export async function registerAccount(input: RegisterInput): Promise<AuthResult>
       name: input.name.trim(),
     });
 
-    await account.createEmailPasswordSession({
-      email: input.email.trim(),
-      password: input.password,
-    });
+    try {
+      await account.createEmailPasswordSession({
+        email: input.email.trim(),
+        password: input.password,
+      });
+    } catch (sessionError) {
+      // One retry after clearing a session that raced with this sign-up.
+      if (!isSessionAlreadyActive(sessionError)) throw sessionError;
+      await clearActiveSession();
+      await account.createEmailPasswordSession({
+        email: input.email.trim(),
+        password: input.password,
+      });
+    }
 
     const authUser = await account.get();
     let doc: UserDocument | null = null;
@@ -209,6 +242,11 @@ export async function registerAccount(input: RegisterInput): Promise<AuthResult>
 
     return { ok: true, user: mapUser(authUser, doc, { role: input.role, phone: input.phone }) };
   } catch (error) {
+    // An earlier attempt may have created the account before failing; try to
+    // sign in with the same credentials instead of dead-ending on "exists".
+    if (error instanceof AppwriteException && error.code === 409) {
+      return signInWithPassword(input.email, input.password);
+    }
     return { ok: false, error: authErrorMessage(error) };
   }
 }
@@ -218,7 +256,14 @@ export async function signInWithPassword(email: string, password: string): Promi
   if (!isAppwriteConfigured) return { ok: false, error: authErrorMessage(null) };
 
   try {
-    await account.createEmailPasswordSession({ email: email.trim(), password });
+    try {
+      await account.createEmailPasswordSession({ email: email.trim(), password });
+    } catch (sessionError) {
+      // A stale session on the device blocks new sign-ins; clear it and retry.
+      if (!isSessionAlreadyActive(sessionError)) throw sessionError;
+      await clearActiveSession();
+      await account.createEmailPasswordSession({ email: email.trim(), password });
+    }
     const authUser = await account.get();
     let doc: UserDocument | null = null;
 

@@ -4,7 +4,7 @@ import { AppHeader, Page } from '../components/AppShell';
 import { Button, Card, Field, Input, Notice, Select, Textarea } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { useApp } from '../state/AppContext';
-import { getSignedUploadUrl } from '../lib/cloudinary';
+import { getSignedUploadUrl, getOptimizedUrl } from '../lib/cloudinary';
 import type { Product, ProductCondition } from '../types';
 
 export function SellerProductEditor() {
@@ -42,15 +42,24 @@ export function SellerProductEditor() {
     setPhoto(previewUrl);
 
     try {
-      const { uploadUrl, signature, timestamp } = await getSignedUploadUrl();
+      const { uploadUrl, signature, timestamp, params } = await getSignedUploadUrl({
+        folder: 'camiguin-market',
+        uploadPreset: 'camiguin_market_products',
+      });
 
       const formData = new FormData();
       formData.append('file', file);
       formData.append('timestamp', String(timestamp));
       formData.append('api_key', import.meta.env.VITE_CLOUDINARY_API_KEY ?? '');
       formData.append('signature', signature);
-      formData.append('folder', 'camiguin-market');
-      formData.append('upload_preset', 'camiguin_market_products');
+      // Append all signed params (folder, upload_preset) to FormData
+      if (params) {
+        Object.entries(params).forEach(([key, value]) => {
+          if (key !== 'timestamp') {
+            formData.append(key, value);
+          }
+        });
+      }
 
       const uploadResponse = await fetch(uploadUrl, {
         method: 'POST',
@@ -64,8 +73,7 @@ export function SellerProductEditor() {
 
       const result = await uploadResponse.json();
       const publicId = result.public_id || `camiguin-market/${Date.now()}`;
-      const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME ?? '';
-      const cloudinaryUrl = `https://res.cloudinary.com/${cloudName}/image/fetch/w_400/${publicId}`;
+      const cloudinaryUrl = getOptimizedUrl(publicId, { width: 400, quality: 80 });
 
       setPhoto(cloudinaryUrl);
       setUploadStatus('success');

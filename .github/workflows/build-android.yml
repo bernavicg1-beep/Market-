@@ -52,6 +52,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Patch Capacitor App plugin Java file
+        run: sed -i 's/import static android\.window\.BackEvent\.EDGE_NONE;/\/\/ removed: EDGE_NONE not available in Android SDK/' node_modules/@capacitor/app/android/src/main/java/com/capacitorjs/plugins/app/AppPlugin.java
+
       - name: Build web assets
         run: npm run build
 

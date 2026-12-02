@@ -22,6 +22,7 @@ const MENU: MenuEntry[] = [
   { label: 'Seller dashboard', hint: 'Listings and sales', icon: 'store', to: '/seller' },
   { label: 'Admin dashboard', hint: 'Moderation and users', icon: 'shield', to: '/admin' },
   { label: 'Storage monitor', hint: 'Cloudinary and R2 usage', icon: 'cloud', to: '/admin/storage' },
+  { label: 'Wishlist', hint: 'Saved items and restock alerts', icon: 'heart', to: '/wishlist' },
 ];
 
 export function Profile() {

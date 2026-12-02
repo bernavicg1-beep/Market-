@@ -8,7 +8,7 @@ import { useApp } from '../state/AppContext';
 export function OrderDetail() {
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
-  const { orders, addToCart, showToast, user, cancelOrder } = useApp();
+  const { orders, addToCart, showToast, user, cancelOrder, threads, sendOrderLinkMessage } = useApp();
 
   const order = orders.find((o) => o.id === id);
 
@@ -146,7 +146,7 @@ export function OrderDetail() {
           </Card>
         )}
 
-        {order.status === 'cancelled' && (
+                {order.status === 'cancelled' && (
           <Notice tone="danger" icon="xCircle">
             This order was cancelled.
             {order.cancellationReason ? ` Reason: ${order.cancellationReason.replace(/_/g, ' ')}.` : ''}
@@ -188,8 +188,40 @@ export function OrderDetail() {
               Cancel order
             </Button>
           )}
+          {/* Chat about this order — shows for active (non-final) orders */}
+          {order.status !== 'cancelled' && order.status !== 'completed' && order.status !== 'shipped' && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                // Open chat about this order
+                const thread = threads.find((t) => t.sellerId === order.sellerId);
+                if (!thread) {
+                  // Navigate to chats list
+                  navigate('/chats');
+                  showToast('No existing conversation with this seller', 'default');
+                } else {
+                  // Send order link message
+                  sendOrderLinkMessage(
+                    thread.id,
+                    order.id,
+                    order.code,
+                    order.status,
+                    order.total,
+                    order.items.map((item) => ({ title: item.title, quantity: item.quantity, price: item.price })),
+                  );
+                  navigate(`/chat/${thread.id}`);
+                }
+              }}
+            >
+              <Icon name="chat" size={18} />
+              Chat about this order
+            </Button>
+          )}
         </div>
       </div>
+
     </Page>
   );
 }
+

@@ -8,6 +8,7 @@
  *   CLOUDINARY_API_KEY               (server-only)
  *   CLOUDINARY_API_SECRET            (server-only)
  *   R2_ACCOUNT_ID / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY / R2_BUCKET  (optional)
+ *   ONESIGNAL_APP_ID / ONESIGNAL_REST_API_KEY  (push notifications)
  *
  * Usage:  set -a && source .env.local && set +a && node scripts/deploy-storage-metrics.mjs
  */
@@ -32,6 +33,8 @@ const requiredVars = {
   CLOUDINARY_API_KEY: process.env.CLOUDINARY_API_KEY,
   CLOUDINARY_API_SECRET: process.env.CLOUDINARY_API_SECRET,
   APPWRITE_API_KEY: apiKey,
+  ONESIGNAL_APP_ID: process.env.ONESIGNAL_APP_ID,
+  ONESIGNAL_REST_API_KEY: process.env.ONESIGNAL_REST_API_KEY,
 };
 
 const optionalVars = {
@@ -48,6 +51,10 @@ if (!apiKey) {
   process.exit(1);
 }
 
+if (!optionalVars.R2_ACCOUNT_ID || !optionalVars.R2_ACCESS_KEY_ID || !optionalVars.R2_SECRET_ACCESS_KEY) {
+  console.warn('⚠️  R2 credentials not found — Storage monitor will show snapshot/fallback mode.');
+}
+
 const headers = {
   'X-Appwrite-Key': apiKey,
   'X-Appwrite-Project': projectId,
@@ -60,11 +67,7 @@ async function api(pathname, options = {}) {
   const response = await fetch(`${endpoint}${pathname}`, { ...options, headers: { ...headers, ...(options.headers ?? {}) } });
   const text = await response.text();
   let body = null;
-  try {
-    body = text ? JSON.parse(text) : null;
-  } catch {
-    body = { raw: text.slice(0, 300) };
-  }
+  try { body = text ? JSON.parse(text) : null; } catch { body = { raw: text.slice(0, 300) }; }
   if (!response.ok) {
     const error = new Error(`${options.method ?? 'GET'} ${pathname} failed (${response.status}): ${body?.message ?? text.slice(0, 200)}`);
     error.status = response.status;
@@ -96,18 +99,18 @@ async function ensureFunction() {
       enabled: true,
       logging: true,
     }),
-  })
+  });
   console.log(`Created function ${functionId} (${runtime}).`);
   return created;
 }
 
 async function syncVariables() {
   const existing = await api(`/functions/${functionId}/variables`);
-  const byKey = new Map(existing.variables.map((variable) => [variable.key, variable]));
+  const byKey = new Map(existing.variables.map((v) => [v.key, v]));
 
   for (const [key, value] of Object.entries({ ...requiredVars, ...optionalVars })) {
     if (!value) {
-      if (requiredVars[key]) console.warn(`- ${key} is missing in the environment, skipped.`);
+      if (requiredVars[key]) console.warn(`- ${key} is missing, skipped.`);
       continue;
     }
 

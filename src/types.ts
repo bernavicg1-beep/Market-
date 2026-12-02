@@ -61,9 +61,11 @@ export interface Seller {
   ownerName: string;
   description: string;
   location: string;
+  barangay?: string;
   rating: number;
   reviewCount: number;
   verified: boolean;
+  status: 'pending' | 'active' | 'suspended';
   joinedAt: string;
   responseTime: string;
 }
@@ -79,11 +81,24 @@ export interface Product {
   condition: ProductCondition;
   stock: number;
   location: string;
+  barangay?: string;
   rating: number;
   reviewCount: number;
   sold: number;
   createdAt: string;
   status: 'active' | 'pending' | 'archived';
+  flagged?: boolean;
+}
+
+export interface Review {
+  id: string;
+  productId: string;
+  userId: string;
+  userName: string;
+  rating: number;
+  title?: string;
+  body?: string;
+  createdAt: string;
 }
 
 export interface CartLine {
@@ -148,7 +163,8 @@ export type ChatMessageContent =
   | { kind: 'text'; text: string }
   | { kind: 'image'; url: string; alt?: string; width?: number; height?: number }
   | { kind: 'typing'; isTyping: boolean }
-  | { kind: 'read_receipt'; messageId: string; readAt: string };
+  | { kind: 'read_receipt'; messageId: string; readAt: string }
+  | { kind: 'order_card'; orderId: string; orderCode: string; status: string; total: number; items: { title: string; quantity: number; price: number }[] };
 
 /** Discriminated union for chat messages with branded IDs. */
 export interface ChatMessage {
@@ -160,6 +176,9 @@ export interface ChatMessage {
   status: MessageStatus;
   /** Optional sender ID for realtime sync. */
   senderId?: UserId;
+  /** Optional order reference — when this chat is linked to an order */
+  orderId?: string;
+  orderCode?: string;
 }
 
 /** Chat thread with realtime metadata. */
@@ -205,6 +224,10 @@ export function isImageMessage(msg: ChatMessage): msg is ChatMessage & { content
   return msg.content.kind === 'image';
 }
 
+export function isOrderCardMessage(msg: ChatMessage): msg is ChatMessage & { content: { kind: 'order_card'; orderId: string; orderCode: string; status: string; total: number; items: { title: string; quantity: number; price: number }[] } } {
+  return msg.content.kind === 'order_card';
+}
+
 export function isTypingEvent(msg: ChatMessage): msg is ChatMessage & { content: { kind: 'typing'; isTyping: boolean } } {
   return msg.content.kind === 'typing';
 }
@@ -224,6 +247,8 @@ export function getMessageText(msg: ChatMessage): string {
       return msg.content.isTyping ? 'typing...' : '';
     case 'read_receipt':
       return '[Read receipt]';
+    case 'order_card':
+      return `Order ${msg.content.orderCode}`;
     default: {
       const _exhaustive: never = msg.content;
       throw new Error(`Unhandled message content: ${_exhaustive}`);
@@ -245,8 +270,8 @@ export type ChatStateSnapshot = DeepReadonly<{
 
 export interface AppNotification {
   id: string;
-  title: string;
-  body: string;
+  title?: string;
+  body?: string;
   at: string;
   kind: 'order' | 'chat' | 'promo' | 'system';
   read: boolean;

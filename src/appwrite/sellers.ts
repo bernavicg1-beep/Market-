@@ -29,6 +29,25 @@ export async function getSellerForUser(userId: string): Promise<Seller | null> {
  * The created document belongs to this user, so every listing written after
  * this point is attributed to them rather than to a bundled demo seller.
  */
+export async function updateSellerStatus(
+  sellerId: string,
+  status: 'pending' | 'active' | 'suspended',
+): Promise<Seller | null> {
+  if (!isAppwriteConfigured) return null;
+  try {
+    const doc = await databases.updateDocument(
+      APPWRITE_DATABASE_ID,
+      'sellers',
+      sellerId,
+      { status, verified: status === 'active' },
+    );
+    return toSeller(doc as unknown as SellerDocument);
+  } catch (error) {
+    console.error('Failed to update seller:', error);
+    return null;
+  }
+}
+
 export async function ensureSellerProfile(user: User): Promise<Seller | null> {
   if (!isAppwriteConfigured || !user.id) return null;
   const existing = await getSellerForUser(user.id);

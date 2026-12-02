@@ -65,3 +65,22 @@ export async function enablePushNotifications(): Promise<boolean> {
   await initializeOneSignal();
   return OneSignal.Notifications.requestPermission();
 }
+
+/**
+ * Fire-and-forget permission prompt. Safe to call after sign-in or first order:
+ * if permission is already granted or denied, OneSignal will not re-prompt.
+ * Never blocks the calling flow.
+ */
+export async function safeEnablePushNotifications(): Promise<boolean | null> {
+  try {
+    await initializeOneSignal();
+    if (OneSignal.Notifications.permission) return null; // Already decided — no toast
+    const granted = await withTimeout(OneSignal.Notifications.requestPermission(), 10000);
+    return granted ?? OneSignal.Notifications.permission;
+  } catch (error) {
+    console.warn('Push permission prompt skipped:', error);
+    return null;
+  }
+}
+
+

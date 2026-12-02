@@ -4,6 +4,7 @@ import { AppHeader, Page } from '../components/AppShell';
 import { Button, Card, Field, Input, Notice, Select, Textarea } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { useApp } from '../state/AppContext';
+import { CAMIGUIN_BARANGAYS, CAMIGUIN_MUNICIPALITIES } from '../lib/barangays';
 import { getSignedUploadUrl, getOptimizedUrl } from '../lib/cloudinary';
 import type { Product, ProductCondition } from '../types';
 
@@ -20,7 +21,8 @@ export function SellerProductEditor() {
   const [stock, setStock] = useState(editing ? String(editing.stock) : '10');
   const [categoryId, setCategoryId] = useState(editing?.categoryId ?? categories[0]?.id ?? '');
   const [condition, setCondition] = useState<ProductCondition>(editing?.condition ?? 'new');
-  const [location, setLocation] = useState(editing?.location ?? seller?.location ?? 'Mambajao, Camiguin');
+      const [location, setLocation] = useState(editing?.location ?? seller?.location ?? 'Mambajao, Camiguin');
+    const [barangay, setBarangay] = useState(editing?.barangay ?? seller?.barangay ?? '');
   const [photo, setPhoto] = useState<string>(editing?.photos[0] ?? '');
   const [uploadStatus, setUploadStatus] = useState<'idle' | 'uploading' | 'success' | 'error'>('idle');
   const [error, setError] = useState<string | null>(null);
@@ -113,6 +115,7 @@ export function SellerProductEditor() {
         categoryId,
         condition,
         location,
+        barangay: barangay || editing.barangay || '',
         photos: photos.length > 0 ? photos : editing.photos,
       };
       updateProduct(editing.id, patch);
@@ -126,6 +129,7 @@ export function SellerProductEditor() {
         categoryId,
         condition,
         location,
+        barangay,
         photos,
       });
       showToast('Product created — photo uploaded', 'success');
@@ -256,6 +260,26 @@ export function SellerProductEditor() {
                 onChange={(event) => setLocation(event.target.value)}
                 placeholder="Barangay, municipality"
               />
+            </Field>
+
+            <Field label="Barangay" htmlFor="product-barangay">
+              <select
+                id="product-barangay"
+                value={barangay}
+                onChange={(event) => setBarangay(event.target.value)}
+                style={{ width: '100%', minHeight: 34, padding: '4px 8px', fontSize: 12 }}
+              >
+                <option value="">All barangays</option>
+                {CAMIGUIN_MUNICIPALITIES.map((muni) => (
+                  <optgroup key={muni} label={muni}>
+                    {CAMIGUIN_BARANGAYS[muni].map((brgy) => (
+                      <option key={`${muni}-${brgy}`} value={brgy}>
+                        {brgy}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
             </Field>
           </div>
         </Card>

@@ -7,13 +7,18 @@ import { formatPeso, statusLabel, statusTone } from '../lib/format';
 import { useApp } from '../state/AppContext';
 import { fetchAccounts } from '../appwrite/users';
 import type { AccountRow } from '../appwrite/users';
+import { getAllReviews, deleteReview } from '../appwrite/reviews';
+
+import type { Review } from '../types';
 
 export function AdminDashboard() {
   const navigate = useNavigate();
-  const { user, products, orders, sellers, updateProduct, showToast, updateOrderStatus, cancelOrder } = useApp();
+  const { user, products, orders, sellers, updateProduct, updateSellerStatus, showToast, updateOrderStatus, cancelOrder } = useApp();
   const isAdmin = user?.role === 'admin';
   const [accounts, setAccounts] = useState<AccountRow[] | null>(null);
   const [accountsError, setAccountsError] = useState<string | null>(null);
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [reviewError, setReviewError] = useState<string | null>(null);
 
   // Real accounts, read from the users profile collection.
   useEffect(() => {
@@ -25,6 +30,15 @@ export function AdminDashboard() {
       if (!active) return;
       if (rows) setAccounts(rows);
       else setAccountsError('Could not load accounts from Appwrite.');
+    })();
+
+    void (async () => {
+      try {
+        const allReviews = await getAllReviews(100);
+        if (active) setReviews(allReviews);
+      } catch {
+        setReviewError('Could not load reviews from Appwrite.');
+      }
     })();
 
     return () => {
@@ -45,7 +59,9 @@ export function AdminDashboard() {
     );
   }
 
+  // Collect products flagged for review
   const pending = products.filter((product) => product.status === 'pending');
+  const flagged = products.filter((product) => product.flagged);
   const gmv = orders.reduce((total, order) => total + order.total, 0);
   const completedCount = orders.filter((o) => o.status === 'completed').length;
   const cancelledCount = orders.filter((o) => o.status === 'cancelled').length;
@@ -314,6 +330,155 @@ export function AdminDashboard() {
             )}
           </Card>
         </section>
+
+        <section className="section">
+          <SectionHeader title="Review moderation" action={`${reviews.length} total`} />
+          <Card flush>
+            {reviewError ? (
+              <p className="tiny" style={{ padding: 14 }}>
+                {reviewError}
+              </p>
+            ) : reviews.length === 0 ? (
+              <p className="tiny" style={{ padding: 14 }}>
+                No reviews yet.
+              </p>
+            ) : (
+              reviews.slice(0, 20).map((review) => (
+                <div key={review.id} className="menu-item" style={{ cursor: 'default', alignItems: 'flex-start' }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <p className="h3" style={{ fontSize: 13 }}>
+                      ⭐ {review.rating} · {review.userName}
+                    </p>
+                    <p className="tiny" style={{ display: 'block', marginTop: 2 }}>
+                      {review.title || '(no title)'}
+                    </p>
+                    <p className="tiny" style={{ display: 'block', marginTop: 2 }}>
+                      {review.body?.slice(0, 80) || '(no body)'}
+                    </p>
+                    <p className="tiny" style={{ display: 'block', marginTop: 2, color: 'var(--muted)' }}>
+                      Product: {products.find((p) => p.id === review.productId)?.title ?? review.productId} · {review.createdAt.slice(0, 10)}
+                    </p>
+                  </div>
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    onClick={() => {
+                      void (async () => {
+                        const ok = await deleteReview(review.id);
+                        if (ok) {
+                          setReviews((prev) => prev.filter((r) => r.id !== review.id));
+                          showToast('Review deleted', 'success');
+                        } else {
+                          showToast('Failed to delete review');
+                        }
+                      })();
+                    }}
+                  >
+                    <Icon name="trash" size={14} />
+                    Delete
+                  </Button>
+                </div>
+              ))
+            )}
+          </Card>
+        </section>
+
+        <section className="section">
+          <SectionHeader title="Seller management" action={`${sellers.length} total`} />
+          {sellers.length === 0 ? (
+            <Card>
+              <EmptyState icon="store" title="No sellers yet" body="Seller storefronts will appear here." />
+            </Card>
+          ) : (
+            <div className="stack stack--sm">
+              {sellers.slice(0, 20).map((seller) => (
+                <Card key={seller.id}>
+                  <div className="row row--between" style={{ gap: 8 }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <p className="h3" style={{ fontSize: 14 }}>{seller.storeName}</p>
+                      <p className="tiny">
+                        {seller.location} · ⭐ {seller.rating} ({seller.reviewCount})
+                      </p>
+                    </div>
+                    <div className="row" style={{ gap: 6 }}>
+                      <Badge tone={seller.status === 'active' ? 'green' : seller.status === 'suspended' ? 'danger' : 'orange'}>
+                        {seller.status === 'active' ? 'Active' : seller.status === 'suspended' ? 'Suspended' : 'Pending'}
+                      </Badge>
+                      <Button
+                        variant={seller.status === 'active' ? 'ghost' : 'green'}
+                        size="sm"
+                        onClick={() => {
+                          void (async () => {
+                            const newStatus = seller.status === 'active' ? 'suspended' : 'active';
+                            const updated = await updateSellerStatus(seller.id, newStatus);
+                            if (updated) {
+                              showToast(newStatus === 'active' ? 'Seller activated' : 'Seller suspended', 'success');
+                            } else {
+                              showToast('Failed to update seller');
+                            }
+                          })();
+                        }}
+                      >
+                        {seller.status === 'active' ? 'Suspend' : 'Activate'}
+                      </Button>
+                    </div>
+                  </div>
+                </Card>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {flagged.length > 0 && (
+          <section className="section">
+            <SectionHeader title="Flagged products" action={`${flagged.length} flagged`} />
+            <div className="stack stack--sm">
+              {flagged.map((product) => (
+                <Card key={product.id}>
+                  <div className="row" style={{ gap: 10 }}>
+                    <div className="line-item__media" style={{ width: 52, height: 52 }}>
+                      <img src={product.photos[0]} alt="" />
+                    </div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <p className="h3">{product.title}</p>
+                      <p className="tiny">
+                        {formatPeso(product.price)} · {product.location} · {product.barangay || 'no barangay'}
+                      </p>
+                    </div>
+                    <Badge tone="danger">Flagged</Badge>
+                  </div>
+                  <div className="row" style={{ gap: 8, marginTop: 10 }}>
+                    <Button
+                      variant="green"
+                      size="sm"
+                      onClick={() => {
+                        updateProduct(product.id, { flagged: false });
+                        showToast(`${product.title} unflagged`, 'success');
+                      }}
+                    >
+                      <Icon name="check" size={15} />
+                      Unflag
+                    </Button>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={() => {
+                        updateProduct(product.id, { status: 'archived' });
+                        showToast(`${product.title} archived`, 'success');
+                      }}
+                    >
+                      <Icon name="x" size={15} />
+                      Archive
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => navigate(`/product/${product.id}`)}>
+                      View
+                    </Button>
+                  </div>
+                </Card>
+              ))}
+            </div>
+          </section>
+        )}
 
         <section className="section">
           <SectionHeader title="Operations" />

@@ -1,18 +1,40 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Button, EmptyState, Notice, Rating } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { formatPeso } from '../lib/format';
 import { useApp } from '../state/AppContext';
+import { getReviewsForProduct, createReview } from '../appwrite/reviews';
+import type { Review } from '../types';
 
 export function ProductDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { getProduct, getSeller, getCategory, addToCart, favorites, toggleFavorite, threads, showToast } = useApp();
+  const { getProduct, getSeller, getCategory, addToCart, favorites, toggleFavorite, threads, showToast, isRestockAlertEnabled, toggleRestockAlertForProduct, user } = useApp();
   const [quantity, setQuantity] = useState(1);
   const [activePhoto, setActivePhoto] = useState(0);
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewTitle, setReviewTitle] = useState('');
+  const [reviewBody, setReviewBody] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
 
   const product = id ? getProduct(id) : undefined;
+
+  // Load reviews when product changes
+  useEffect(() => {
+    if (!product) return;
+    let active = true;
+    void (async () => {
+      try {
+        const result = await getReviewsForProduct(product.id);
+        if (active) setReviews(result);
+      } catch {
+        // Reviews collection may not exist yet
+      }
+    })();
+    return () => { active = false; };
+  }, [product?.id]);
 
   if (!product) {
     return (
@@ -39,6 +61,31 @@ export function ProductDetail() {
   const add = () => {
     addToCart(product.id, quantity);
     showToast(`${quantity} × ${product.title} added to cart`, 'success');
+  };
+
+  const handleSubmitReview = async () => {
+    if (!user || !product) return;
+    setSubmittingReview(true);
+    try {
+      const review = await createReview(
+        product.id,
+        user.id,
+        user.name ?? 'Anonymous',
+        reviewRating,
+        reviewTitle.trim() || undefined,
+        reviewBody.trim() || undefined
+      );
+      setReviews((prev) => [review, ...prev]);
+      setReviewTitle('');
+      setReviewBody('');
+      setReviewRating(5);
+      showToast('Review submitted!', 'success');
+    } catch (err) {
+      console.error('Failed to submit review:', err);
+      showToast('Failed to submit review', 'default');
+    } finally {
+      setSubmittingReview(false);
+    }
   };
 
   return (
@@ -97,6 +144,25 @@ export function ProductDetail() {
               </span>
             </div>
 
+            {product.stock === 0 && (
+              <div className="row row--between" style={{ marginTop: 8, gap: 8 }}>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label={
+                    isRestockAlertEnabled(product.id)
+                      ? 'Disable restock alerts for this product'
+                      : 'Enable restock alerts for this product'
+                  }
+                  onClick={() => toggleRestockAlertForProduct(product.id, !isRestockAlertEnabled(product.id))}
+                  style={{ color: isRestockAlertEnabled(product.id) ? '#e0245e' : 'var(--navy-800)' }}
+                >
+                  <Icon name="heart" size={20} />
+                  <span className="muted" style={{ fontSize: 11, marginLeft: 4 }}>Notify when restocked</span>
+                </button>
+              </div>
+            )}
+
             <div className="detail-facts">
               <div className="fact">
                 <p className="fact__value" style={{ textTransform: 'capitalize' }}>
@@ -105,7 +171,7 @@ export function ProductDetail() {
                 <p className="fact__label">Condition</p>
               </div>
               <div className="fact">
-                <p className="fact__value">{product.location.split(',')[0]}</p>
+                <p className="fact__value">{product.barangay || product.location.split(',')[0]}</p>
                 <p className="fact__label">Pickup area</p>
               </div>
               <div className="fact">
@@ -142,6 +208,84 @@ export function ProductDetail() {
               <p className="muted" style={{ fontSize: 13.5 }}>
                 {product.description}
               </p>
+            </section>
+
+            <section className="section" style={{ marginTop: 24 }}>
+              <h2 className="section__title">Reviews</h2>
+              <div className="row row--between" style={{ gap: 8 }}>
+                {reviews.length > 0 ? (
+                  <div style={{ flex: 1 }}>
+                    {reviews.map((review, i) => (
+                      <div key={i} style={{ borderBottom: '1px solid var(--muted)', paddingBottom: i < reviews.length - 1 ? 16 : 0, marginBottom: 16 } }>
+                        <div className="row row--between" style={{ gap: 8, alignItems: 'flex-start' }}>
+                          <div style={{ flexShrink: 0 }}>
+                            <span className="h4" style={{ fontSize: 14 }}>
+                              ⭐ {review.rating.toFixed(1)}
+                            </span>
+                            <span className="tiny" style={{ color: 'var(--muted)' }}>
+                              · {review.userName}
+                            </span>
+                          </div>
+                          <div style={{ flex: 1 }}>
+                            <p className="muted" style={{ fontSize: 13 }}>
+                              {review.title || ''}
+                            </p>
+                            <p className="muted" style={{ fontSize: 13, marginTop: 4 }}>
+                              {review.body || ''}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div style={{ flex: 1, color: 'var(--muted)' }}>
+                    <p>Be the first to review this product</p>
+                  </div>
+                )}
+
+                {/* Review submission form for signed-in users */}
+                {user && (
+                  <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid var(--muted)' }}>
+                    <p className="h4" style={{ marginBottom: 8 }}>Write a review</p>
+                    <div className="row" style={{ gap: 4, marginBottom: 8 }}>
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          type="button"
+                          onClick={() => setReviewRating(star)}
+                          style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, fontSize: 18 }}
+                          aria-label={`${star} star`}
+                        >
+                          {star <= reviewRating ? '⭐' : '☆'}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="Review title (optional)"
+                      value={reviewTitle}
+                      onChange={(e) => setReviewTitle(e.target.value)}
+                      style={{ width: '100%', padding: 8, marginBottom: 8, borderRadius: 4, border: '1px solid var(--muted)' }}
+                    />
+                    <textarea
+                      placeholder="Share your experience (optional)"
+                      value={reviewBody}
+                      onChange={(e) => setReviewBody(e.target.value)}
+                      rows={3}
+                      style={{ width: '100%', padding: 8, marginBottom: 8, borderRadius: 4, border: '1px solid var(--muted)', resize: 'vertical' }}
+                    />
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleSubmitReview}
+                      disabled={submittingReview}
+                    >
+                      {submittingReview ? 'Submitting...' : 'Submit review'}
+                    </Button>
+                  </div>
+                )}
+              </div>
             </section>
 
             <Notice icon="mapPin">

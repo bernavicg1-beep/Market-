@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AppHeader, HeaderActions, Page } from '../components/AppShell';
 import { ProductCard } from '../components/ProductCard';
@@ -6,22 +6,29 @@ import { Button, DemoNotice, EmptyState, SectionHeader } from '../components/ui'
 import { Icon } from '../components/Icon';
 import { HOME_PROMO } from '../data/mock';
 import { useApp } from '../state/AppContext';
+import { CAMIGUIN_BARANGAYS, CAMIGUIN_MUNICIPALITIES } from '../lib/barangays';
 
 export function Home() {
   const navigate = useNavigate();
   const { user, products, categories, sellers, cartCount, subtotal } = useApp();
+  const [barangay, setBarangay] = useState('');
+
+  const filteredProducts = useMemo(() => {
+    if (!barangay) return products;
+    return products.filter((product) => product.barangay === barangay);
+  }, [products, barangay]);
 
   const fresh = useMemo(
-    () => [...products].filter((product) => product.status === 'active').slice(0, 6),
-    [products],
+    () => [...filteredProducts].filter((product) => product.status === 'active').slice(0, 6),
+    [filteredProducts],
   );
   const popular = useMemo(
     () =>
-      [...products]
+      [...filteredProducts]
         .filter((product) => product.status === 'active')
         .sort((a, b) => b.sold - a.sold)
         .slice(0, 4),
-    [products],
+    [filteredProducts],
   );
   const topSeller = sellers[0];
 
@@ -79,6 +86,29 @@ export function Home() {
             <Icon name="sliders" size={15} />
           </span>
         </button>
+
+        {/* Barangay quick-filter */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Icon name="mapPin" size={14} />
+          <select
+            className="select"
+            value={barangay}
+            onChange={(event) => setBarangay(event.target.value)}
+            style={{ flex: 1, minHeight: 32, padding: '4px 32px 4px 10px', fontSize: 12 }}
+            aria-label="Filter by area"
+          >
+            <option value="">All Camiguin</option>
+            {CAMIGUIN_MUNICIPALITIES.map((muni) => (
+              <optgroup key={muni} label={muni}>
+                {CAMIGUIN_BARANGAYS[muni].map((brgy) => (
+                  <option key={`${muni}-${brgy}`} value={brgy}>
+                    {brgy}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </div>
 
         <div className="scroll-x">
           {categories.map((category) => (

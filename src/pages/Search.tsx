@@ -5,6 +5,7 @@ import { ProductCard } from '../components/ProductCard';
 import { Button, Card, EmptyState, IconButton, Notice } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { useApp } from '../state/AppContext';
+import { CAMIGUIN_BARANGAYS, CAMIGUIN_MUNICIPALITIES } from '../lib/barangays';
 
 type SortKey = 'popular' | 'price_asc' | 'price_desc' | 'newest';
 type ConditionFilter = 'all' | 'new' | 'used' | 'refurbished';
@@ -34,6 +35,7 @@ export function Search() {
   const [priceMin, setPriceMin] = useState('');
   const [priceMax, setPriceMax] = useState('');
   const [showFilters, setShowFilters] = useState(false);
+  const [barangay, setBarangay] = useState('');
 
   const categoryId = params.get('cat') ?? '';
   const activeCategory = categories.find((category) => category.id === categoryId);
@@ -61,11 +63,13 @@ export function Search() {
       if (condition !== 'all' && product.condition !== condition) return false;
       if (minPrice !== null && product.price < minPrice) return false;
       if (maxPrice !== null && product.price > maxPrice) return false;
+      if (barangay && product.barangay !== barangay) return false;
       if (!needle) return true;
       return (
         product.title.toLowerCase().includes(needle) ||
         product.description.toLowerCase().includes(needle) ||
-        product.location.toLowerCase().includes(needle)
+        product.location.toLowerCase().includes(needle) ||
+        (product.barangay?.toLowerCase().includes(needle) ?? false)
       );
     });
 
@@ -81,7 +85,7 @@ export function Search() {
           return b.sold - a.sold;
       }
     });
-  }, [categoryId, products, debouncedQuery, sort, condition, priceMin, priceMax]);
+  }, [categoryId, products, debouncedQuery, sort, condition, priceMin, priceMax, barangay]);
 
   const setCategory = (id: string) => {
     const next = new URLSearchParams(params);
@@ -97,10 +101,11 @@ export function Search() {
     setPriceMin('');
     setPriceMax('');
     setCategory('');
+    setBarangay('');
     setSort('popular');
   };
 
-  const hasActiveFilters = condition !== 'all' || priceMin || priceMax || categoryId || debouncedQuery;
+  const hasActiveFilters = condition !== 'all' || priceMin || priceMax || categoryId || debouncedQuery || barangay;
 
   return (
     <Page header={<AppHeader title="Search" subtitle="Find island products" back />}>
@@ -136,6 +141,28 @@ export function Search() {
               {category.name}
             </button>
           ))}
+        </div>
+
+        {/* Barangay / municipality filter */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <label className="tiny" style={{ minWidth: 60, whiteSpace: 'nowrap' }}>Area</label>
+          <select
+            className="select"
+            value={barangay}
+            onChange={(event) => setBarangay(event.target.value)}
+            style={{ flex: 1, minHeight: 34, padding: '4px 32px 4px 10px', fontSize: 12 }}
+          >
+            <option value="">All Camiguin</option>
+            {CAMIGUIN_MUNICIPALITIES.map((muni) => (
+              <optgroup key={muni} label={muni}>
+                {CAMIGUIN_BARANGAYS[muni].map((brgy) => (
+                  <option key={`${muni}-${brgy}`} value={brgy}>
+                    {brgy}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
         </div>
 
         {/* Advanced filter toggle */}
@@ -239,7 +266,7 @@ export function Search() {
           )}
         </div>
 
-        {debouncedQuery === '' && !categoryId && condition === 'all' && !priceMin && !priceMax ? (
+        {debouncedQuery === '' && !categoryId && condition === 'all' && !priceMin && !priceMax && !barangay ? (
           <Notice icon="sparkles">
             Try <strong>lanzones</strong>, <strong>pastel</strong>, <strong>tablea</strong> or{' '}
             <strong>tote</strong>. Seller and product search will hit Appwrite indexes in Part 5.

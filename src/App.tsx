@@ -22,6 +22,7 @@ import { SellerProductEditor } from './pages/SellerProductEditor';
 import { Onboarding } from './pages/Onboarding';
 import { SellerOnboarding } from './pages/SellerOnboarding';
 import { Profile } from './pages/Profile';
+import { Wishlist } from './pages/Wishlist';
 import { Notifications } from './pages/Notifications';
 import { AdminDashboard } from './pages/AdminDashboard';
 import { StorageMonitor } from './pages/StorageMonitor';
@@ -125,6 +126,7 @@ export function App() {
           <Route path="/onboarding" element={<Onboarding />} />
           <Route path="/onboarding/seller" element={<SellerOnboarding />} />
           <Route path="/profile" element={<Profile />} />
+          <Route path="/wishlist" element={<Wishlist />} />
           <Route path="/notifications" element={<Notifications />} />
           <Route path="/admin" element={<AdminDashboard />} />
           <Route path="/admin/storage" element={<StorageMonitor />} />

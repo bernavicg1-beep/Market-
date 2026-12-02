@@ -3,10 +3,11 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { AppHeader } from '../components/AppShell';
 import { EmptyState, IconButton, Notice } from '../components/ui';
 import { Icon } from '../components/Icon';
-import { formatPeso } from '../lib/format';
+import { formatPeso, statusLabel } from '../lib/format';
 import { useApp } from '../state/AppContext';
-import { getMessageText, isImageMessage, toUserId } from '../types';
+import { getMessageText, isImageMessage, isOrderCardMessage, toUserId } from '../types';
 import type { ChatMessage } from '../types';
+import type { MessageStatus } from '../types';
 import { subscribeToThreadMessages } from '../appwrite/chat';
 import { isAppwriteConfigured } from '../appwrite/config';
 
@@ -127,10 +128,50 @@ export function Chat() {
     }
   };
 
+  const renderCheckmarks = (isMe: boolean, status: MessageStatus) => (
+    <>
+      {isMe && status === 'read' && (
+        <span style={{ marginLeft: 4, fontSize: 10, opacity: 0.7, color: '#4FC3F7' }}>✓✓</span>
+      )}
+      {isMe && status === 'delivered' && (
+        <span style={{ marginLeft: 4, fontSize: 10, opacity: 0.7 }}>✓✓</span>
+      )}
+      {isMe && status === 'sent' && (
+        <span style={{ marginLeft: 4, fontSize: 10, opacity: 0.7 }}>✓</span>
+      )}
+    </>
+  );
+
   const renderMessageBubble = (message: ChatMessage) => {
     const isMe = message.from === 'me';
     const text = getMessageText(message);
     const statusClass = message.status === 'read' ? 'bubble--read' : message.status === 'sent' ? 'bubble--sent' : '';
+
+    if (isOrderCardMessage(message)) {
+      const card = message.content;
+      return (
+        <div key={message.id} className={`bubble bubble--${isMe ? 'me' : 'them'} ${statusClass}`} style={{ maxWidth: '85%' }}>
+          <div style={{ padding: 4 }}>
+            <div style={{ fontWeight: 600, marginBottom: 4, fontSize: 13 }}>
+              📋 Order {card.orderCode}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--muted, #666)', marginBottom: 8 }}>
+              Status: {statusLabel[card.status] ?? card.status} · Total: ₱{card.total.toLocaleString()}
+            </div>
+            {card.items.map((item, i) => (
+              <div key={i} style={{ fontSize: 12, marginBottom: 2 }}>
+                {item.quantity}× {item.title} — ₱{(item.price * item.quantity).toLocaleString()}
+              </div>
+            ))}
+          </div>
+          <span className="bubble__time">
+            {message.at}
+            {renderCheckmarks(isMe, message.status)}
+          </span>
+        </div>
+      );
+    }
+
     return (
       <div key={message.id} className={`bubble bubble--${isMe ? 'me' : 'them'} ${statusClass}`}>
         {isImageMessage(message) ? (
@@ -140,8 +181,7 @@ export function Chat() {
         )}
         <span className="bubble__time">
           {message.at}
-          {isMe && message.status === 'read' && <span style={{ marginLeft: 4, fontSize: 10, opacity: 0.7 }}>✓✓</span>}
-          {isMe && message.status === 'sent' && <span style={{ marginLeft: 4, fontSize: 10, opacity: 0.7 }}>✓</span>}
+          {renderCheckmarks(isMe, message.status)}
         </span>
       </div>
     );

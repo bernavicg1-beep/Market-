@@ -22,6 +22,7 @@ export interface CreateListingInput {
   stock: number;
   condition: Product['condition'];
   location: string;
+  barangay?: string;
   photos: string[];
 }
 
@@ -81,6 +82,7 @@ export async function createListing(
     condition: input.condition,
     status: 'active',
     location: input.location,
+    barangay: input.barangay ?? '',
     photos: photosForStorage(input.photos),
     rating: 0,
     review_count: 0,
@@ -109,7 +111,9 @@ export async function updateListing(
   if (patch.categoryId !== undefined) data.category_id = patch.categoryId;
   if (patch.condition !== undefined) data.condition = patch.condition;
   if (patch.location !== undefined) data.location = patch.location;
+  if (patch.barangay !== undefined) data.barangay = patch.barangay;
   if (patch.status !== undefined) data.status = patch.status;
+  if (patch.flagged !== undefined) data.flagged = patch.flagged;
   if (patch.photos !== undefined) data.photos = photosForStorage(patch.photos);
 
   if (Object.keys(data).length === 0) return null;

@@ -8,13 +8,7 @@ import {
   useState,
 } from 'react';
 import type { ReactNode } from 'react';
-import {
-  CATEGORIES,
-  CHAT_MESSAGES,
-  CHAT_THREADS,
-  PRODUCTS,
-  SELLERS,
-} from '../data/mock';
+
 import {
   getCurrentUser as fetchCurrentUser,
   registerAccount,
@@ -23,7 +17,7 @@ import {
   updateUserProfile,
 } from '../appwrite/auth';
 import type { AuthResult, ProfilePatch, RegisterInput } from '../appwrite/auth';
-import { isAppwriteConfigured, databases, functions, ID, Permission, Role, APPWRITE_DATABASE_ID } from '../appwrite/config';
+import { isAppwriteConfigured, databases, functions, ID, Permission, Query, Role, APPWRITE_DATABASE_ID } from '../appwrite/config';
 import { fetchCatalog } from '../appwrite/catalog';
 import { fetchOrders } from '../appwrite/orders';
 import {
@@ -33,7 +27,7 @@ import {
 } from '../appwrite/products';
 import { ensureSellerProfile } from '../appwrite/sellers';
 import { PLACEHOLDER_PRODUCT_PHOTO } from '../lib/media';
-import { safeLoginOneSignalUser, safeLogoutOneSignalUser } from '../lib/onesignal';
+import { safeLoginOneSignalUser, safeLogoutOneSignalUser, safeEnablePushNotifications } from '../lib/onesignal';
 import {
   toChatThreadId,
   toMessageId,
@@ -64,6 +58,7 @@ export interface NewProductInput {
   stock: number;
   condition: Product['condition'];
   location: string;
+  barangay?: string;
   photos: string[];
 }
 
@@ -76,7 +71,7 @@ export interface ResolvedCartLine {
 interface Toast {
   id: number;
   message: string;
-  tone: 'default' | 'success';
+  tone: 'default' | 'success' | 'warning';
 }
 
 interface AppContextValue {
@@ -103,6 +98,7 @@ interface AppContextValue {
   notifications: AppNotification[];
   unreadNotifications: number;
   toasts: Toast[];
+  restockAlertPrefs: Record<string, boolean>;
   getProduct: (id: string) => Product | undefined;
   getSeller: (id: string) => Seller | undefined;
   getCategory: (id: string) => Category | undefined;
@@ -119,8 +115,10 @@ interface AppContextValue {
   placeOrder: (input: { payment: PaymentMethod; address: string; pickupNote: string; gcashRef?: string }) => Promise<Order | null>;
   addProduct: (input: NewProductInput) => Product;
   updateProduct: (id: string, patch: Partial<Product>) => void;
+  updateSellerStatus: (sellerId: string, status: 'pending' | 'active' | 'suspended') => Promise<Seller | null>;
   sendMessage: (threadId: string, text: string) => void;
   sendImageMessage: (threadId: string, imageUrl: string, alt?: string) => void;
+  sendOrderLinkMessage: (threadId: string, orderId: string, orderCode: string, status: string, total: number, items: { title: string; quantity: number; price: number }[]) => void;
   setTyping: (threadId: string, isTyping: boolean) => void;
   markThreadRead: (threadId: string) => void;
   markAllNotificationsRead: () => void;
@@ -129,7 +127,10 @@ interface AppContextValue {
   cancelOrder: (orderId: string, reason: CancellationReason, note?: string) => void;
   getOrderById: (orderId: string) => Order | undefined;
   getSellerOrders: (sellerId: string) => Order[];
-  sendPushNotification: (payload: { event: 'new_order' | 'order_status_changed' | 'chat_message'; targetUserId: string; orderId?: string; buyerName?: string; orderStatus?: string; threadId?: string; message?: string; }) => void;
+  sendPushNotification: (payload: { event: 'new_order' | 'order_status_changed' | 'chat_message' | 'restock_alert'; targetUserId?: string; orderId?: string; buyerName?: string; orderStatus?: string; threadId?: string; message?: string; productId?: string; productTitle?: string; }) => void;
+  triggerRestockAlert: (productId: string, productTitle: string) => void;
+  toggleRestockAlertForProduct: (productId: string, enabled: boolean) => void;
+  isRestockAlertEnabled: (productId: string) => boolean;
   showToast: (message: string, tone?: Toast['tone']) => void;
 }
 
@@ -142,25 +143,37 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
-  const [products, setProducts] = useState<Product[]>(PRODUCTS);
-  const [sellersState, setSellersState] = useState<Seller[]>(SELLERS);
-  const [categoriesState, setCategoriesState] = useState<Category[]>(CATEGORIES);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [sellersState, setSellersState] = useState<Seller[]>([]);
+  const [categoriesState, setCategoriesState] = useState<Category[]>([]);
   // Resolved storefront for the signed-in user — explicit attribution, never a
   // bundled demo seller fallback.
   const seller =
     user?.role === 'seller'
       ? sellersState.find((item) => item.userId === user.id) ?? null
       : null;
+  // Log when a seller-role user has no matching profile in sellersState, so
+  // the empty-state UI is expected (not a silent failure).
+  if (user?.role === 'seller' && !seller) {
+    console.warn(
+      `[AppContext] Seller-role user ${user.id} has no matching seller profile in sellersState — showing empty state.`,
+    );
+  }
   // Orders start empty and are loaded from Appwrite for the signed-in user.
+  // Type guard: `seller != null` narrows `Seller | null` → `Seller` before
+  // accessing .id/.userId/.storeName, preventing runtime null-deref errors.
+  // If no orders from Appwrite, the UI shows empty state instead of demo orders.
   const [orders, setOrders] = useState<Order[]>([]);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [favorites, setFavorites] = useState<string[]>([]);
-  const [threads, setThreads] = useState<ChatThread[]>(CHAT_THREADS);
-  const [messages, setMessages] = useState<ChatMessage[]>(CHAT_MESSAGES);
+  const [restockAlertPrefs, setRestockAlertPrefs] = useState<Record<string, boolean>>({});
+  const [threads, setThreads] = useState<ChatThread[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const timers = useRef<Array<ReturnType<typeof setTimeout>>>([]);
-
+  const favoritesRef = useRef<string[]>([]);
+  favoritesRef.current = favorites;
   useEffect(
     () => () => {
       timers.current.forEach(clearTimeout);
@@ -190,8 +203,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Load the public catalog from Appwrite once. Collections that are empty or
-  // unreachable keep their bundled mock values, so the UI never renders blank.
+  // Load the public catalog from Appwrite once.
+  // If catalog is empty or unreachable the UI shows empty state (no hardcoded demo data).
   useEffect(() => {
     let active = true;
 
@@ -235,7 +248,58 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [authReady, user, sellersState]);
 
-  const showToast = useCallback((message: string, tone: Toast['tone'] = 'default') => {
+  // Load the signed-in user's favorites and restock alert preferences from Appwrite.
+  useEffect(() => {
+    if (!authReady) return;
+    if (!user || !isAppwriteConfigured) {
+      setFavorites([]);
+      setRestockAlertPrefs({});
+      return;
+    }
+
+    let active = true;
+
+    void (async () => {
+      try {
+        // Load favorites
+        const favResponse = await databases.listDocuments(
+          APPWRITE_DATABASE_ID,
+          'favorites',
+          [Query.equal('userId', user.id)],
+        );
+        if (active && favResponse) {
+          const favIds = favResponse.documents.map((doc) => doc.productId);
+          setFavorites(favIds);
+        }
+      } catch {
+        // Favorites collection may not exist yet — keep local state
+      }
+
+      try {
+        // Load restock alert preferences
+        const prefsResponse = await databases.listDocuments(
+          APPWRITE_DATABASE_ID,
+          'restock_preferences',
+          [Query.equal('userId', user.id)],
+        );
+        if (active && prefsResponse) {
+          const prefs: Record<string, boolean> = {};
+          prefsResponse.documents.forEach((doc) => {
+            prefs[doc.productId] = doc.enabled !== false;
+          });
+          setRestockAlertPrefs(prefs);
+        }
+      } catch {
+        // Restock preferences collection may not exist yet — keep local state
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [authReady, user]);
+
+  const showToast = useCallback((message: string, tone: Toast['tone'] = 'default'): void => {
     const id = nextToastId++;
     setToasts((current) => [...current, { id, message, tone }]);
     const timer = setTimeout(() => {
@@ -250,16 +314,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
    */
   const sendPushNotification = useCallback(
     async (payload: {
-      event: 'new_order' | 'order_status_changed' | 'chat_message';
-      targetUserId: string;
+      event: 'new_order' | 'order_status_changed' | 'chat_message' | 'restock_alert';
+      targetUserId?: string;
       orderId?: string;
       buyerName?: string;
       orderStatus?: string;
       threadId?: string;
       message?: string;
+      productId?: string;
+      productTitle?: string;
     }) => {
       if (!isAppwriteConfigured) return;
-      if (!payload.targetUserId) return; // skip empty/undefined target
+      // For restock_alert, targetUserId is optional — the server looks up all
+      // users who favorited the product. For other events, targetUserId is required.
+      if (payload.event !== 'restock_alert' && !payload.targetUserId) return; // skip empty/undefined target
       try {
         await functions.createExecution('send-push', JSON.stringify(payload));
       } catch (error) {
@@ -278,6 +346,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
           // Never await push setup here: a stalled OneSignal SDK used to leave
           // the Sign in button stuck on "Signing in…" forever.
           void safeLoginOneSignalUser(result.user.id);
+          const permResult = await safeEnablePushNotifications();
+          if (permResult === true) showToast('Push notifications enabled!', 'success');
+          else if (permResult === false) showToast('Push notifications denied.', 'warning');
           setUser(result.user);
           showToast(`Welcome back, ${result.user.name.split(' ')[0] || 'friend'}!`, 'success');
         }
@@ -300,6 +371,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const result = await registerAccount(input);
         if (result.ok && result.user) {
           void safeLoginOneSignalUser(result.user.id);
+          const permResult = await safeEnablePushNotifications();
+          if (permResult === true) showToast('Push notifications enabled!', 'success');
+          else if (permResult === false) showToast('Push notifications denied.', 'warning');
           setUser(result.user);
           showToast('Account created — welcome to Camiguin Market!', 'success');
         }
@@ -375,12 +449,110 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const clearCart = useCallback(() => setCart([]), []);
 
   const toggleFavorite = useCallback((productId: string) => {
+    // Capture favorite state from ref to avoid race condition with stale closure
+    const isFav = favoritesRef.current.includes(productId);
+
     setFavorites((current) =>
       current.includes(productId)
         ? current.filter((id) => id !== productId)
         : [...current, productId],
     );
-  }, []);
+
+    // Persist to Appwrite using the captured state
+    if (isAppwriteConfigured && user?.id) {
+      void (async () => {
+        try {
+          if (isFav) {
+            // Delete the favorite document
+            const existing = await databases.listDocuments(
+              APPWRITE_DATABASE_ID,
+              'favorites',
+              [Query.equal('userId', user.id), Query.equal('productId', productId)],
+            );
+            if (existing.documents.length > 0) {
+              await databases.deleteDocument(
+                APPWRITE_DATABASE_ID,
+                'favorites',
+                existing.documents[0].$id,
+              );
+            }
+          } else {
+            // Create a favorite document
+            await databases.createDocument(
+              APPWRITE_DATABASE_ID,
+              'favorites',
+              ID.unique(),
+              { userId: user.id, productId },
+              [Permission.read(Role.any()), Permission.update(Role.user(user.id)), Permission.delete(Role.user(user.id))],
+            );
+          }
+        } catch {
+          // Silently fail — local state is still updated
+        }
+      })();
+    }
+  }, [user?.id]);
+
+  const isRestockAlertEnabled = useCallback((productId: string): boolean => {
+    return !!restockAlertPrefs[productId];
+  }, [restockAlertPrefs]);
+
+  const toggleRestockAlertForProduct = useCallback((productId: string, enabled: boolean) => {
+    setRestockAlertPrefs((current) => ({
+      ...current,
+      [productId]: enabled,
+    }));
+
+    // Persist to Appwrite
+    if (isAppwriteConfigured && user?.id) {
+      void (async () => {
+        try {
+          const existing = await databases.listDocuments(
+            APPWRITE_DATABASE_ID,
+            'restock_preferences',
+            [Query.equal('userId', user.id), Query.equal('productId', productId)],
+          );
+          if (existing.documents.length > 0) {
+            await databases.updateDocument(
+              APPWRITE_DATABASE_ID,
+              'restock_preferences',
+              existing.documents[0].$id,
+              { enabled },
+              [Permission.read(Role.any()), Permission.update(Role.user(user.id))],
+            );
+          } else {
+            await databases.createDocument(
+              APPWRITE_DATABASE_ID,
+              'restock_preferences',
+              ID.unique(),
+              { userId: user.id, productId, enabled },
+              [Permission.read(Role.any()), Permission.update(Role.user(user.id))],
+            );
+          }
+        } catch {
+          // Silently fail — local state is still updated
+        }
+      })();
+    }
+  }, [user?.id]);
+
+  const triggerRestockAlert = useCallback((productId: string, productTitle: string) => {
+    // Send restock alert — the Appwrite function will look up all users who
+    // favorited this product and have restock alerts enabled for it.
+    // We do NOT filter by the current user's preferences here; each user's
+    // preference is checked server-side.
+    sendPushNotification({
+      event: 'restock_alert',
+      targetUserId: undefined,
+      productId,
+      productTitle,
+      message: `${productTitle} is back in stock!`,
+    });
+    // Show toast to current user if they have restock alerts enabled for this product
+    if (user?.id && favorites.includes(productId) && isRestockAlertEnabled(productId)) {
+      showToast(`${productTitle} is back in stock!`, 'success');
+    }
+  }, [user?.id, favorites, isRestockAlertEnabled, sendPushNotification, showToast]);
 
   const getProduct = useCallback(
     (id: string) => products.find((product) => product.id === id),
@@ -535,16 +707,21 @@ const placeOrder = useCallback(
         ordersCreated.push(order);
         setOrders((prev) => [order, ...prev]);
 
-        // Trigger push notification to seller about the new order
-        if (appwriteId) {
+        // Notify seller about the new order (target is their Appwrite user ID, not storefront ID)
+        if (appwriteId && sellerProfile?.userId) {
           void sendPushNotification({
             event: 'new_order',
-            targetUserId: sellerProfile?.userId ?? sellerId,
+            targetUserId: sellerProfile.userId,
             orderId: order.id,
             buyerName: order.buyerName,
           });
         }
       }
+
+      // Prompt for push permission on first order (buyers get status updates)
+      const permResult = await safeEnablePushNotifications();
+      if (permResult === true) showToast('Push notifications enabled!', 'success');
+      else if (permResult === false) showToast('Push notifications denied.', 'warning');
 
       setCart([]);
       showToast(
@@ -699,6 +876,7 @@ const placeOrder = useCallback(
         condition: input.condition,
         stock: input.stock,
         location: input.location,
+        barangay: input.barangay ?? '',
         rating: 0,
         reviewCount: 0,
         sold: 0,
@@ -743,6 +921,12 @@ const placeOrder = useCallback(
 
   const updateProduct = useCallback(
     (id: string, patch: Partial<Product>) => {
+      // Detect stock transition from 0 → >0 to trigger restock alerts
+      const currentProduct = products.find((p) => p.id === id);
+      if (currentProduct && currentProduct.stock === 0 && (patch.stock ?? 0) > 0) {
+        triggerRestockAlert(id, currentProduct.title);
+      }
+
       setProducts((current) =>
         current.map((product) => (product.id === id ? { ...product, ...patch } : product)),
       );
@@ -759,7 +943,36 @@ const placeOrder = useCallback(
         } catch {
           showToast('Could not update the listing in Appwrite', 'default');
         }
-      })();
+      }      )();
+    },
+    [showToast, products, triggerRestockAlert],
+  );
+
+  const updateSellerStatus = useCallback(
+    async (sellerId: string, status: 'pending' | 'active' | 'suspended'): Promise<Seller | null> => {
+      // Optimistic update
+      setSellersState((current) =>
+        current.map((s) => (s.id === sellerId ? { ...s, status, verified: status === 'active' } : s)),
+      );
+
+      // Persist to Appwrite
+      if (!isAppwriteConfigured) return null;
+      try {
+        const { updateSellerStatus: updateStatus } = await import('../appwrite/sellers');
+        const updated = await updateStatus(sellerId, status);
+        if (!updated) {
+          // Roll back on failure
+          showToast('Could not update seller status', 'default');
+          return null;
+        }
+        setSellersState((current) =>
+          current.map((s) => (s.id === sellerId ? updated : s)),
+        );
+        return updated;
+      } catch {
+        showToast('Could not update seller status', 'default');
+        return null;
+      }
     },
     [showToast],
   );
@@ -877,6 +1090,76 @@ const placeOrder = useCallback(
   );
 
   /**
+   * Send an order-linked card message in a chat thread.
+   */
+  const sendOrderLinkMessage = useCallback(
+    (threadId: string, orderId: string, orderCode: string, status: string, total: number, items: { title: string; quantity: number; price: number }[]) => {
+      const at = new Date().toLocaleTimeString('en-PH', {
+        hour: 'numeric',
+        minute: '2-digit',
+      });
+      const msgId = toMessageId(`msg_${Date.now()}`);
+      const threadIdBranded = toChatThreadId(threadId);
+      setMessages((current) => [
+        ...current,
+        {
+          id: msgId,
+          threadId: threadIdBranded,
+          from: 'me',
+          content: { kind: 'order_card', orderId, orderCode, status, total, items },
+          at,
+          status: 'sent' as MessageStatus,
+          senderId: user?.id ? toUserId(user.id) : undefined,
+          orderId,
+          orderCode,
+        },
+      ]);
+      setThreads((current) =>
+        current.map((thread) =>
+          thread.id === threadIdBranded
+            ? { ...thread, lastMessage: `Order ${orderCode}`, lastAt: at, unread: 0 }
+            : thread,
+        ),
+      );
+
+      // Persist to Appwrite if configured
+      if (isAppwriteConfigured && user?.id) {
+        void (async () => {
+          try {
+            const { sendAppwriteMessage } = await import('../appwrite/chat');
+            await sendAppwriteMessage(
+              threadId,
+              user.id,
+              `Order ${orderCode}`,
+              undefined,
+              orderId,
+              orderCode,
+              status,
+              total,
+              items,
+            );
+            // Update message status to delivered
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === msgId ? { ...m, status: 'delivered' as MessageStatus } : m,
+              ),
+            );
+          } catch (err) {
+            console.error('Failed to persist order link message:', err);
+            // Mark as failed
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === msgId ? { ...m, status: 'failed' as MessageStatus } : m,
+              ),
+            );
+          }
+        })();
+      }
+    },
+    [user],
+  );
+
+  /**
    * Set typing indicator for a thread.
    */
   const setTyping = useCallback(
@@ -900,7 +1183,7 @@ const placeOrder = useCallback(
     const threadIdBranded = toChatThreadId(threadId);
     setMessages((current) =>
       current.map((msg) =>
-        msg.threadId === threadIdBranded && msg.from !== 'me'
+        msg.threadId === threadIdBranded && msg.from !== 'me' && msg.status !== 'read'
           ? { ...msg, status: 'read' as MessageStatus }
           : msg,
       ),
@@ -910,7 +1193,19 @@ const placeOrder = useCallback(
         thread.id === threadIdBranded ? { ...thread, unread: 0 } : thread,
       ),
     );
-  }, []);
+
+    // Persist read state to Appwrite
+    if (isAppwriteConfigured && user?.id) {
+      void (async () => {
+        try {
+          const { markMessagesRead } = await import('../appwrite/chat');
+          await markMessagesRead(threadId, user.id);
+        } catch (err) {
+          console.error('Failed to mark messages as read:', err);
+        }
+      })();
+    }
+  }, [user?.id]);
 
   const markAllNotificationsRead = useCallback(() => {
     setNotifications((current) => current.map((item) => ({ ...item, read: true })));
@@ -940,6 +1235,7 @@ const placeOrder = useCallback(
       subtotal,
       deliveryFee: DELIVERY_FEE,
       favorites,
+      restockAlertPrefs,
       threads,
       setThreads,
       messages,
@@ -960,11 +1256,16 @@ const placeOrder = useCallback(
       removeFromCart,
       clearCart,
       toggleFavorite,
+      triggerRestockAlert,
+      updateSellerStatus,
+      toggleRestockAlertForProduct,
+      isRestockAlertEnabled,
       placeOrder,
       addProduct,
       updateProduct,
       sendMessage,
       sendImageMessage,
+      sendOrderLinkMessage,
       updateOrderStatus,
       cancelOrder,
       getOrderById,
@@ -988,6 +1289,7 @@ const placeOrder = useCallback(
       cartCount,
       subtotal,
       favorites,
+      restockAlertPrefs,
       threads,
       setThreads,
       messages,
@@ -1002,7 +1304,9 @@ const placeOrder = useCallback(
       register,
       signOut,
       updateProfile,
-      refreshSession,
+      triggerRestockAlert,
+      toggleRestockAlertForProduct,
+      isRestockAlertEnabled,      refreshSession,
       addToCart,
       setQuantity,
       removeFromCart,
@@ -1013,6 +1317,7 @@ const placeOrder = useCallback(
       updateProduct,
       sendMessage,
       sendImageMessage,
+      sendOrderLinkMessage,
       updateOrderStatus,
       cancelOrder,
       getOrderById,

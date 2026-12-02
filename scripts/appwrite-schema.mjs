@@ -1,7 +1,5 @@
 // @ts-check
-/**
- * Camiguin Online Market — Appwrite database schema (single source of truth).
- *
+/**Camiguin Online Market — Appwrite database schema (single source of truth).
  * Part 3 deliverable: collections, attributes, indexes and permissions.
  * The provisioner (scripts/setup-appwrite.mjs) reads this file and applies it
  * idempotently. Nothing here deletes data.
@@ -17,12 +15,9 @@
  *   signed-in create).
  */
 
-import { Permission, Role } from 'node-appwrite';
+/** @typedef {'string'|'integer'|'float'|'boolean'|'datetime'|'enum'|'email'|'url'} AttributeType */
 
-/**
- * @typedef {'string'|'integer'|'float'|'boolean'|'datetime'|'enum'|'email'|'url'} AttributeType
- *
- * @typedef {object} AttributeDef
+/** @typedef {object} AttributeDef
  * @property {AttributeType} type
  * @property {string} key
  * @property {boolean} required
@@ -33,15 +28,17 @@ import { Permission, Role } from 'node-appwrite';
  * @property {boolean} [array]
  * @property {string[]} [elements]   enum only
  * @property {string} [description]
- *
- * @typedef {object} IndexDef
+ */
+
+/** @typedef {object} IndexDef
  * @property {string} key
  * @property {'key'|'unique'|'fulltext'} type
  * @property {string[]} attributes
  * @property {Array<'asc'|'desc'>} [orders]
  * @property {number[]} [lengths]
- *
- * @typedef {object} CollectionDef
+ */
+
+/** @typedef {object} CollectionDef
  * @property {string} id
  * @property {string} name
  * @property {string} purpose
@@ -54,34 +51,22 @@ import { Permission, Role } from 'node-appwrite';
  * @property {Array<{id: string, data: Record<string, unknown>}>} [seed]
  */
 
-export const DEFAULT_DATABASE_ID = 'camiguin-market';
-export const SCHEMA_VERSION = '2026-12-01.1';
+/** @typedef {object} PermissionDef
+ * @property {Role[]} read
+ * @property {Role[]} create
+ * @property {Role[]} update
+ * @property {Role[]} delete
+ */
 
-/** Product/system enums shared with the UI types in src/types.ts. */
-export const ENUMS = {
-  role: ['buyer', 'seller', 'admin'],
-  productCondition: ['new', 'used', 'refurbished'],
-  productStatus: ['draft', 'pending', 'active', 'archived', 'rejected'],
-  sellerStatus: ['pending', 'active', 'suspended'],
-  orderStatus: [
-    'pending_payment',
-    'paid',
-    'preparing',
-    'ready_for_pickup',
-    'shipped',
-    'completed',
-    'cancelled',
-  ],
-  paymentMethod: ['gcash', 'cash'],
-  notificationKind: ['order', 'chat', 'promo', 'system'],
-  threadStatus: ['open', 'archived'],
-  storageProvider: ['cloudinary', 'r2'],
-  storageStatus: ['active', 'orphaned', 'archived'],
-  categoryTint: ['ocean', 'orange', 'green', 'navy'],
-};
+/** @typedef {object} AdminConfig
+ * @property {string} adminLabel
+ */
+
+import { Permission, Role } from 'node-appwrite';
 
 /** @type {CollectionDef[]} */
 export const COLLECTIONS = [
+
   {
     id: 'users',
     name: 'Users',
@@ -94,7 +79,7 @@ export const COLLECTIONS = [
       { type: 'string', key: 'name', size: 128, required: true },
       { type: 'email', key: 'email', required: true },
       { type: 'string', key: 'phone', size: 32, required: false },
-      { type: 'enum', key: 'role', elements: ENUMS.role, required: true, default: 'buyer' },
+      { type: 'enum', key: 'role', elements: ['buyer', 'seller', 'admin'], required: true, default: 'buyer' },
       { type: 'string', key: 'location', size: 128, required: false },
       { type: 'string', key: 'bio', size: 500, required: false },
       { type: 'url', key: 'avatar_url', required: false },
@@ -108,6 +93,7 @@ export const COLLECTIONS = [
       { key: 'idx_users_onesignal', type: 'key', attributes: ['onesignal_id'] },
     ],
   },
+
   {
     id: 'sellers',
     name: 'Sellers',
@@ -122,15 +108,12 @@ export const COLLECTIONS = [
       { type: 'string', key: 'owner_name', size: 120, required: false },
       { type: 'string', key: 'description', size: 1000, required: false },
       { type: 'string', key: 'location', size: 128, required: false },
-      { type: 'string', key: 'pickup_address', size: 255, required: false },
       { type: 'float', key: 'pickup_lat', required: false, min: -90, max: 90 },
       { type: 'float', key: 'pickup_lng', required: false, min: -180, max: 180 },
       { type: 'float', key: 'rating', required: false, min: 0, max: 5, default: 0 },
       { type: 'integer', key: 'review_count', required: false, min: 0, default: 0 },
       { type: 'boolean', key: 'verified', required: false, default: false },
-      // Required attributes cannot carry a database default in Appwrite; the app
-      // always writes the status explicitly.
-      { type: 'enum', key: 'status', elements: ENUMS.sellerStatus, required: true },
+      { type: 'enum', key: 'status', elements: ['pending', 'active', 'suspended'], required: true },
       { type: 'string', key: 'response_time', size: 64, required: false },
       { type: 'url', key: 'avatar_url', required: false },
       { type: 'url', key: 'cover_url', required: false },
@@ -141,6 +124,7 @@ export const COLLECTIONS = [
       { key: 'idx_sellers_location', type: 'key', attributes: ['location'] },
     ],
   },
+
   {
     id: 'categories',
     name: 'Categories',
@@ -153,7 +137,7 @@ export const COLLECTIONS = [
       { type: 'string', key: 'name', size: 64, required: true },
       { type: 'string', key: 'slug', size: 80, required: true },
       { type: 'string', key: 'emoji', size: 8, required: false },
-      { type: 'enum', key: 'tint', elements: ENUMS.categoryTint, required: false, default: 'ocean' },
+      { type: 'enum', key: 'tint', elements: ['ocean', 'orange', 'green', 'navy'], required: false, default: 'ocean' },
       { type: 'string', key: 'description', size: 512, required: false },
       { type: 'integer', key: 'sort_order', required: false, min: 0, default: 0 },
       { type: 'boolean', key: 'is_active', required: false, default: true },
@@ -174,6 +158,7 @@ export const COLLECTIONS = [
       { id: 'cat_services', data: { name: 'Local Services', slug: 'local-services', emoji: '🛠️', tint: 'navy', description: 'Repairs, rentals and island services.', sort_order: 8, is_active: true } },
     ],
   },
+
   {
     id: 'products',
     name: 'Products',
@@ -189,9 +174,11 @@ export const COLLECTIONS = [
       { type: 'string', key: 'description', size: 5000, required: true },
       { type: 'float', key: 'price', required: true, min: 0 },
       { type: 'integer', key: 'stock', required: false, min: 0, default: 0 },
-      { type: 'enum', key: 'condition', elements: ENUMS.productCondition, required: true, default: 'new' },
-      { type: 'enum', key: 'status', elements: ENUMS.productStatus, required: true, default: 'pending' },
+      { type: 'enum', key: 'condition', elements: ['new', 'used', 'refurbished'], required: true, default: 'new' },
+      { type: 'enum', key: 'status', elements: ['draft', 'pending', 'active', 'archived', 'rejected'], required: true, default: 'pending' },
+      { type: 'boolean', key: 'flagged', required: false, default: false },
       { type: 'string', key: 'location', size: 128, required: false },
+      { type: 'string', key: 'barangay', size: 64, required: false },
       { type: 'string', key: 'photos', size: 2048, required: false, array: true, description: 'Cloudinary secure URLs (thumbnails).' },
       { type: 'string', key: 'r2_keys', size: 512, required: false, array: true, description: 'Cloudflare R2 object keys for originals and video.' },
       { type: 'url', key: 'video_url', required: false },
@@ -210,9 +197,11 @@ export const COLLECTIONS = [
       { key: 'idx_products_category', type: 'key', attributes: ['category_id'] },
       { key: 'idx_products_price', type: 'key', attributes: ['price'] },
       { key: 'idx_products_created', type: 'key', attributes: ['$createdAt'], orders: ['desc'] },
+      { key: 'idx_products_barangay', type: 'key', attributes: ['barangay'] },
       { key: 'idx_products_search', type: 'fulltext', attributes: ['title', 'description'] },
     ],
   },
+
   {
     id: 'orders',
     name: 'Orders',
@@ -230,8 +219,8 @@ export const COLLECTIONS = [
       { type: 'float', key: 'subtotal', required: true, min: 0 },
       { type: 'float', key: 'delivery_fee', required: false, min: 0, default: 0 },
       { type: 'float', key: 'total', required: true, min: 0 },
-      { type: 'enum', key: 'status', elements: ENUMS.orderStatus, required: true },
-      { type: 'enum', key: 'payment_method', elements: ENUMS.paymentMethod, required: true },
+      { type: 'enum', key: 'status', elements: ['pending_payment', 'paid', 'preparing', 'ready_for_pickup', 'shipped', 'completed', 'cancelled'], required: true },
+      { type: 'enum', key: 'payment_method', elements: ['gcash', 'cash'], required: true },
       { type: 'string', key: 'payment_reference', size: 64, required: false },
       { type: 'string', key: 'address', size: 255, required: false },
       { type: 'string', key: 'pickup_note', size: 255, required: false },
@@ -246,6 +235,7 @@ export const COLLECTIONS = [
       { key: 'idx_orders_created', type: 'key', attributes: ['$createdAt'], orders: ['desc'] },
     ],
   },
+
   {
     id: 'chat_threads',
     name: 'Chat threads',
@@ -262,7 +252,7 @@ export const COLLECTIONS = [
       { type: 'datetime', key: 'last_at', required: false },
       { type: 'integer', key: 'unread_buyer', required: false, min: 0, default: 0 },
       { type: 'integer', key: 'unread_seller', required: false, min: 0, default: 0 },
-      { type: 'enum', key: 'status', elements: ENUMS.threadStatus, required: true },
+      { type: 'enum', key: 'status', elements: ['open', 'archived'], required: true },
     ],
     indexes: [
       { key: 'idx_threads_product', type: 'key', attributes: ['product_id'] },
@@ -272,6 +262,7 @@ export const COLLECTIONS = [
       { key: 'idx_threads_last', type: 'key', attributes: ['last_at'], orders: ['desc'] },
     ],
   },
+
   {
     id: 'messages',
     name: 'Messages',
@@ -293,6 +284,7 @@ export const COLLECTIONS = [
       { key: 'idx_messages_read', type: 'key', attributes: ['read'] },
     ],
   },
+
   {
     id: 'notifications',
     name: 'Notifications',
@@ -305,7 +297,7 @@ export const COLLECTIONS = [
       { type: 'string', key: 'user_id', size: 36, required: true },
       { type: 'string', key: 'title', size: 120, required: true },
       { type: 'string', key: 'body', size: 500, required: false },
-      { type: 'enum', key: 'kind', elements: ENUMS.notificationKind, required: true },
+      { type: 'enum', key: 'kind', elements: ['order', 'chat', 'promo', 'system'], required: true },
       { type: 'boolean', key: 'read', required: false, default: false },
       { type: 'string', key: 'deep_link', size: 255, required: false },
     ],
@@ -314,6 +306,7 @@ export const COLLECTIONS = [
       { key: 'idx_notifications_read', type: 'key', attributes: ['read'] },
     ],
   },
+
   {
     id: 'storage_assets',
     name: 'Storage assets',
@@ -323,14 +316,14 @@ export const COLLECTIONS = [
     userUpdate: false,
     userDelete: false,
     attributes: [
-      { type: 'enum', key: 'provider', elements: ENUMS.storageProvider, required: true },
+      { type: 'enum', key: 'provider', elements: ['cloudinary', 'r2'], required: true },
       { type: 'string', key: 'public_id', size: 255, required: true },
       { type: 'url', key: 'url', required: false },
       { type: 'integer', key: 'bytes', required: false, min: 0, default: 0 },
       { type: 'string', key: 'mime', size: 80, required: false },
       { type: 'string', key: 'owner_id', size: 36, required: false },
       { type: 'string', key: 'product_id', size: 36, required: false },
-      { type: 'enum', key: 'status', elements: ENUMS.storageStatus, required: true },
+      { type: 'enum', key: 'status', elements: ['active', 'orphaned', 'archived'], required: true },
       { type: 'string', key: 'checksum', size: 128, required: false },
     ],
     indexes: [
@@ -338,118 +331,102 @@ export const COLLECTIONS = [
       { key: 'idx_assets_status', type: 'key', attributes: ['status'] },
       { key: 'idx_assets_product', type: 'key', attributes: ['product_id'] },
       { key: 'idx_assets_owner', type: 'key', attributes: ['owner_id'] },
-      // A lone key index on public_id: composite unique indexes over a 255-char
-      // string can exceed MySQL's index length. Part 6 writes deterministic
-      // document IDs (provider_publicId) so duplicates are impossible anyway.
       { key: 'idx_assets_public_id', type: 'key', attributes: ['public_id'] },
+    ],
+  },
+
+  {
+    id: 'favorites',
+    name: 'Favorites',
+    purpose: 'Stores per-user product favorites for the wishlist and restock alerts.',
+    read: 'users-read',
+    userCreate: true,
+    userUpdate: false,
+    userDelete: true,
+    attributes: [
+      { type: 'string', key: 'user_id', size: 36, required: true },
+      { type: 'string', key: 'product_id', size: 36, required: true },
+    ],
+    indexes: [
+      { key: 'idx_favorites_user', type: 'key', attributes: ['user_id'] },
+      { key: 'idx_favorites_product', type: 'key', attributes: ['product_id'] },
+      { key: 'idx_favorites_unique', type: 'unique', attributes: ['user_id', 'product_id'] },
+    ],
+  },
+
+  {
+    id: 'restock_preferences',
+    name: 'Restock preferences',
+    purpose: 'Per-user, per-product restock alert toggle state.',
+    read: 'users-read',
+    userCreate: true,
+    userUpdate: true,
+    userDelete: true,
+    attributes: [
+      { type: 'string', key: 'user_id', size: 36, required: true },
+      { type: 'string', key: 'product_id', size: 36, required: true },
+      { type: 'boolean', key: 'enabled', required: false, default: true },
+    ],
+    indexes: [
+      { key: 'idx_restock_prefs_user', type: 'key', attributes: ['user_id'] },
+      { key: 'idx_restock_prefs_product', type: 'key', attributes: ['product_id'] },
+      { key: 'idx_restock_prefs_unique', type: 'unique', attributes: ['user_id', 'product_id'] },
+    ],
+  },
+
+  {
+    id: 'reviews',
+    name: 'Reviews',
+    purpose: 'Product reviews and star ratings by buyers.',
+    read: 'public-read',
+    userCreate: true,
+    userUpdate: true,
+    userDelete: true,
+    attributes: [
+      { type: 'string', key: 'product_id', size: 36, required: true },
+      { type: 'string', key: 'user_id', size: 36, required: true },
+      { type: 'string', key: 'user_name', size: 128, required: true },
+      { type: 'integer', key: 'rating', required: true, min: 1, max: 5 },
+      { type: 'string', key: 'title', size: 120, required: false },
+      { type: 'string', key: 'body', size: 2000, required: false },
+    ],
+    indexes: [
+      { key: 'idx_reviews_product', type: 'key', attributes: ['product_id'] },
+      { key: 'idx_reviews_user', type: 'key', attributes: ['user_id'] },
+      { key: 'idx_reviews_created', type: 'key', attributes: ['$createdAt'], orders: ['desc'] },
     ],
   },
 ];
 
-/**
- * Build the collection-level permission baseline.
- *
- * Reads are the only public grant; writes are limited to the owning document
- * (set by the app on create) and to the admin team when one is configured.
- *
- * @param {CollectionDef} collection
- * @param {{ adminTeamId?: string, adminRole?: string, adminLabel?: string }} admin
- * @returns {string[]}
- */
-export function buildCollectionPermissions(collection, admin) {
-  /** @type {string[]} */
-  const permissions = [];
+/** Default database ID used when APPWRITE_DATABASE is not set. */
+export const DEFAULT_DATABASE_ID = 'camiguin_db';
 
-  if (collection.read === 'public-read') {
-    permissions.push(Permission.read(Role.any()));
-  } else if (collection.read === 'users-read') {
-    permissions.push(Permission.read(Role.users()));
+/** Schema version for plan / dry-run identification. */
+export const SCHEMA_VERSION = 'Part 3';
+
+/** Build collection permissions from a CollectionDef, respecting admin labels. */
+export function buildCollectionPermissions(collection, adminConfig) {
+  const adminLabel = adminConfig?.adminLabel || 'admin';
+  const perms = [];
+  // Read permissions
+  if (collection.read === 'admin-only') {
+    perms.push(Permission.read(Role.label(adminLabel)));
+  } else if (collection.read === 'public-read') {
+    perms.push(Permission.read(Role.any()));
+  } else {
+    perms.push(Permission.read(Role.users()));
   }
-
+  // Create permissions
   if (collection.userCreate) {
-    permissions.push(Permission.create(Role.users()));
+    perms.push(Permission.create(Role.users()));
   }
-
-  // Collection-wide update/delete is intentionally never granted to Role.users():
-  // that would let any account edit another seller's listing. Owner writes are
-  // granted per document by the app; admins use the team role below.
-  // Admin moderation uses a team role when APP_ADMIN_TEAM_ID is set (the
-  // preferred setup); otherwise it falls back to the APP_ADMIN_LABEL user label
-  // (Appwrite Auth → user → Labels), which is what the existing categories
-  // collection already uses.
-  const adminRole = admin.adminTeamId
-    ? admin.adminRole
-      ? Role.team(admin.adminTeamId, admin.adminRole)
-      : Role.team(admin.adminTeamId)
-    : admin.adminLabel
-      ? Role.label(admin.adminLabel)
-      : '';
-
-  if (adminRole) {
-    permissions.push(
-      Permission.read(adminRole),
-      Permission.create(adminRole),
-      Permission.update(adminRole),
-      Permission.delete(adminRole),
-    );
+  // Update permissions
+  if (collection.userUpdate) {
+    perms.push(Permission.update(Role.users()));
   }
-
-  return permissions;
-}
-
-/**
- * Permissions the app must attach when it creates one of these documents.
- * Kept here so Parts 4–11 and the security review use the same rules.
- *
- * @param {'user'|'seller'|'product'|'order'|'thread'|'message'|'notification'|'asset'} kind
- * @param {{ ownerId: string, counterpartId?: string }} ids
- * @returns {string[]}
- */
-export function buildDocumentPermissions(kind, ids) {
-  const owner = Role.user(ids.ownerId);
-  const counterpart = ids.counterpartId ? Role.user(ids.counterpartId) : null;
-
-  switch (kind) {
-    case 'user':
-    case 'seller':
-      return [
-        Permission.read(Role.any()),
-        Permission.update(owner),
-        Permission.delete(owner),
-      ];
-    case 'product':
-      return [
-        Permission.read(Role.any()),
-        Permission.update(owner),
-        Permission.delete(owner),
-      ];
-    case 'order':
-    case 'thread':
-      return [
-        Permission.read(owner),
-        ...(counterpart ? [Permission.read(counterpart)] : []),
-        Permission.update(owner),
-        ...(counterpart ? [Permission.update(counterpart)] : []),
-      ];
-    case 'message':
-      return [
-        Permission.read(owner),
-        ...(counterpart ? [Permission.read(counterpart)] : []),
-        Permission.update(owner),
-        Permission.delete(owner),
-      ];
-    case 'notification':
-      return [
-        Permission.read(owner),
-        Permission.update(owner),
-        Permission.delete(owner),
-      ];
-    case 'asset':
-      return [
-        Permission.read(owner),
-        Permission.update(owner),
-      ];
-    default:
-      return [];
+  // Delete permissions
+  if (collection.userDelete) {
+    perms.push(Permission.delete(Role.users()));
   }
+  return perms;
 }

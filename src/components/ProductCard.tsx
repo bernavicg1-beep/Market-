@@ -13,7 +13,7 @@ export function ProductCard({
   variant?: 'grid' | 'wide' | 'rail';
 }) {
   const navigate = useNavigate();
-  const { favorites, toggleFavorite, getSeller } = useApp();
+  const { favorites, toggleFavorite, getSeller, user, updateProduct, showToast } = useApp();
   const isFavorite = favorites.includes(product.id);
   const seller = getSeller(product.sellerId);
 
@@ -47,13 +47,29 @@ export function ProductCard({
         >
           <Icon name="heart" size={16} />
         </button>
+        {user?.role === 'admin' && (
+          <button
+            type="button"
+            className="product-card__flag-admin"
+            aria-label="Flag product for moderation"
+            onClick={(event) => {
+              event.stopPropagation();
+              void (async () => {
+                await updateProduct(product.id, { flagged: true });
+                showToast('Product flagged for review', 'success');
+              })();
+            }}
+          >
+            <Icon name="alert" size={16} />
+          </button>
+        )}
       </div>
       <div className="product-card__body">
         <p className="product-card__title">{product.title}</p>
         <p className="product-card__price">{formatPeso(product.price)}</p>
         <p className="product-card__meta">
           <Icon name="mapPin" size={11} />
-          {seller?.location ?? product.location}
+          {product.barangay ? product.barangay : (seller?.location ?? product.location)}
         </p>
         <p className="product-card__meta">
           <Icon name="star" size={11} />

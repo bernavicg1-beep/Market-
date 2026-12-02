@@ -77,6 +77,29 @@ export function SellerDashboard() {
     (order) => order.status !== 'cancelled' && order.status !== 'completed',
   ).length;
   const unitsSold = listings.reduce((total, product) => total + product.sold, 0);
+  const uniqueBuyers = new Set(sellerOrders.map((order) => order.buyerId ?? order.buyerName)).size;
+  // Count orders where the buyer has placed more than one order.
+  // Use a composite key (buyerId ?? buyerName) so orders from the same buyer
+  // are grouped even when buyerId is missing.
+  const repeatBuyers = sellerOrders.filter((order) => {
+    const buyerKey = order.buyerId ?? order.buyerName;
+    return sellerOrders.some((o) => (o.buyerId ?? o.buyerName) === buyerKey && o.id !== order.id);
+  }).length;
+  const repeatBuyerRate = uniqueBuyers > 0 ? Math.round((repeatBuyers / uniqueBuyers) * 100) : 0;
+
+  // Top 3 products by units sold (from listings)
+  const topProducts = listings
+    .sort((a, b) => b.sold - a.sold)
+    .slice(0, 3)
+    .map((product) => ({ product, units: product.sold }));
+
+  // Order status distribution
+  const statusCounts = sellerOrders.reduce((acc, order) => {
+    const tone =
+      order.status !== 'cancelled' && order.status !== 'completed' ? order.status : 'completed';
+    acc[tone] = (acc[tone] ?? 0) + 1;
+    return acc;
+  }, {} as Record<string, number>);
 
   const quickActions: QuickAction[] = [
     { label: 'Add product', icon: 'plus', tint: 'ocean', to: '/seller/product/new' },
@@ -113,7 +136,83 @@ export function SellerDashboard() {
             delta={`${listings.length} total`}
           />
           <Stat label="Units sold" value={formatCount(unitsSold)} delta="from listings" />
+          <Stat label="Unique buyers" value={formatCount(uniqueBuyers)} delta={`${repeatBuyerRate}% repeat`} />
         </div>
+
+        {/* Top products section */}
+        <section className="section" style={{ marginTop: 16 }}>
+          <SectionHeader title="Top products" action="By units sold" />
+          {topProducts.length === 0 ? (
+            <Card>
+              <EmptyState icon="package" title="No products listed yet" />
+            </Card>
+          ) : (
+            <Card flush>
+              {topProducts.map((item) => (
+                <div
+                  key={item.product.id}
+                  className="top-product-item"
+                  style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 10 }}
+                >
+                  <div className="top-product__media" style={{ width: 48, height: 48, flexShrink: 0 }}>
+                    <img
+                      src={item.product.photos[0]}
+                      alt={item.product.title}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 8 }}
+                    />
+                  </div>
+                  <div className="top-product__body" style={{ flex: 1, minWidth: 0 }}>
+                    <p
+                      className="top-product__title"
+                      style={{
+                        fontSize: 13,
+                        marginBottom: 4,
+                        display: 'block',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {item.product.title}
+                    </p>
+                    <p
+                      className="tiny"
+                      style={{ color: 'var(--muted)' }}
+                    >
+                      {item.units} sold · {formatPeso(item.product.price)}/unit
+                    </p>
+                  </div>
+                  <div className="top-product__badge" style={{ flexShrink: 0, minWidth: 36 }}>
+                    <Badge tone="green">{item.units} units</Badge>
+                  </div>
+                </div>
+              ))}
+            </Card>
+          )}
+        </section>
+
+        {/* Order status distribution */}
+        <section className="section" style={{ marginTop: 16 }}>
+          <SectionHeader title="Order status" action="Recent orders" />
+          <Card flush>
+            {Object.entries(statusCounts).length > 0 ? (
+              <div className="stack stack--xs" style={{ gap: 8, padding: 12 }}>
+                {Object.entries(statusCounts).map(([status, count]) => (
+                  <div key={status} className="row" style={{ gap: 6, alignItems: 'flex-start' }}>
+                    <Badge tone={statusTone[status]}>{statusLabel[status]} {count}</Badge>
+                    <span className="muted" style={{ flex: 1 }}>
+                      {count} of {sellerOrders.length} orders
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="tiny" style={{ color: 'var(--muted)' }}>
+                No orders yet — status distribution will appear here.
+              </p>
+            )}
+          </Card>
+        </section>
 
         <div className="grid-3">
           {quickActions.map((action) => (

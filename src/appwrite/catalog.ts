@@ -27,6 +27,7 @@ export interface SellerDocument extends AppwriteDocument {
   owner_name?: string;
   description?: string;
   location?: string;
+  barangay?: string;
   pickup_address?: string;
   pickup_lat?: number;
   pickup_lng?: number;
@@ -46,10 +47,13 @@ export interface ProductDocument extends AppwriteDocument {
   description: string;
   price: number;
   stock?: number;
-  condition?: Product['condition'];
-  status?: Product['status'];
-  location?: string;
-  photos?: string[];
+      condition?: Product['condition'];
+    status?: Product['status'];
+    flagged?: boolean;
+    location?: string;
+    barangay?: string;
+    photos?: string[];
+
   rating?: number;
   review_count?: number;
   sold?: number;
@@ -86,9 +90,11 @@ export function toSeller(doc: SellerDocument): Seller {
     ownerName: doc.owner_name ?? '',
     description: doc.description ?? '',
     location: doc.location ?? '',
+    barangay: doc.barangay ?? '',
     rating: typeof doc.rating === 'number' ? doc.rating : 0,
     reviewCount: typeof doc.review_count === 'number' ? doc.review_count : 0,
     verified: Boolean(doc.verified),
+    status: (doc.status ?? 'pending') as 'active' | 'pending' | 'suspended',
     joinedAt: doc.$createdAt?.slice(0, 10) ?? new Date().toISOString().slice(0, 10),
     responseTime: doc.response_time ?? 'Replies in ~1 hr',
   };
@@ -105,7 +111,9 @@ export function toProduct(doc: ProductDocument): Product {
     photos: Array.isArray(doc.photos) && doc.photos.length > 0 ? doc.photos : [PLACEHOLDER_PRODUCT_PHOTO],
     condition: (doc.condition as Product['condition']) ?? 'new',
     stock: typeof doc.stock === 'number' ? doc.stock : 0,
+    flagged: Boolean(doc.flagged),
     location: doc.location ?? '',
+    barangay: doc.barangay ?? '',
     rating: typeof doc.rating === 'number' ? doc.rating : 0,
     reviewCount: typeof doc.review_count === 'number' ? doc.review_count : 0,
     sold: typeof doc.sold === 'number' ? doc.sold : 0,

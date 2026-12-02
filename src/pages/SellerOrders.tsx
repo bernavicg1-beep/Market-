@@ -59,7 +59,10 @@ export function SellerOrders() {
     );
   }
 
-  const sellerOrders = orders.filter((order) => order.sellerId === seller.id);
+  // Orders persisted to Appwrite store the seller's user id in seller_id;
+  // local orders use the storefront id. Match both.
+  const sellerIds = new Set([seller.id, seller.userId].filter(Boolean));
+  const sellerOrders = orders.filter((order) => sellerIds.has(order.sellerId));
   const filtered = sellerOrders.filter((order) => {
     if (filter !== 'all' && order.status !== filter) return false;
     if (search.trim()) {

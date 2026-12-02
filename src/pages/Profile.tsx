@@ -6,7 +6,7 @@ import { Icon } from '../components/Icon';
 import type { IconName } from '../components/Icon';
 import { useApp } from '../state/AppContext';
 import { confirmEmailVerification, sendEmailVerification, toggleMFA } from '../appwrite/auth';
-import { enablePushNotifications } from '../lib/onesignal';
+import { enablePushNotifications, pushSupported } from '../lib/onesignal';
 
 interface MenuEntry {
   label: string;
@@ -45,6 +45,9 @@ export function Profile() {
   const [verifying, setVerifying] = useState(false);
   const [form, setForm] = useState({ name: '', phone: '', location: '' });
   const [formError, setFormError] = useState<string | null>(null);
+  // Web Push needs the Notification + service worker APIs; the Android shell
+  // uses the native OneSignal SDK instead.
+  const pushAvailable = pushSupported();
 
   useEffect(() => {
     if (user) {
@@ -281,23 +284,31 @@ export function Profile() {
           <div className="row row--between">
             <div>
               <p className="h3">Push notifications</p>
-              <p className="tiny">Order updates and seller replies.</p>
+              <p className="tiny">
+                {pushAvailable
+                  ? 'Order updates and seller replies.'
+                  : 'Install the Camiguin Market Android app to enable push notifications.'}
+              </p>
             </div>
             <Button
               variant="outline"
               size="sm"
+              disabled={!pushAvailable}
               onClick={() => {
                 void (async () => {
                   try {
-                    await enablePushNotifications();
-                    showToast('Push notifications enabled', 'success');
+                    const granted = await enablePushNotifications();
+                    showToast(
+                      granted ? 'Push notifications enabled' : 'Push notifications were not enabled',
+                      granted ? 'success' : 'default',
+                    );
                   } catch (err) {
                     showToast(err instanceof Error ? err.message : 'Could not enable notifications');
                   }
                 })();
               }}
             >
-              Enable
+              {pushAvailable ? 'Enable' : 'Unavailable'}
             </Button>
           </div>
           <div className="divider" style={{ margin: '12px 0' }} />

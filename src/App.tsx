@@ -35,26 +35,19 @@ function NotificationClickHandler() {
     let cleanup: (() => void) | undefined;
     const setup = async () => {
       try {
-        const { initializeOneSignal } = await import('./lib/onesignal');
-        await initializeOneSignal();
-        const OneSignal = (await import('react-onesignal')).default;
-const handler = (event: any) => {
-          const notification = event?.notification;
-          const data = notification?.custom_data;
-          if (!data) return;
-          const type = data.type as string | undefined;
-          const orderId = data.orderId as string | undefined;
-          const threadId = data.threadId as string | undefined;
+        const { addPushClickListener } = await import('./lib/onesignal');
+        cleanup = await addPushClickListener((data) => {
+          const type = data.type;
           if (type === 'new_order' || type === 'order_update') {
-            navigate(orderId ? `/order/${orderId}` : '/orders');
-          } else if (type === 'chat_message' && threadId) {
-            navigate(`/chat/${threadId}`);
+            navigate(data.orderId ? `/order/${data.orderId}` : '/orders');
+          } else if (type === 'chat_message' && data.threadId) {
+            navigate(`/chat/${data.threadId}`);
           } else if (type === 'chat_message') {
             navigate('/chats');
+          } else if (type === 'restock_alert' && data.productId) {
+            navigate(`/product/${data.productId}`);
           }
-        };
-        OneSignal.Notifications.addEventListener('click', handler);
-        cleanup = () => OneSignal.Notifications.removeEventListener('click', handler);
+        });
       } catch {
         // OneSignal not configured — no-op.
       }

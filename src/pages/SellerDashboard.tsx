@@ -5,6 +5,19 @@ import { Icon } from '../components/Icon';
 import type { IconName } from '../components/Icon';
 import { formatDate, formatPeso, statusLabel, statusTone } from '../lib/format';
 import { useApp } from '../state/AppContext';
+import type { Order, OrderStatus } from '../types';
+
+/** Mirrors the allowed transitions in SellerOrders so the dashboard can
+ * advance an order without leaving the page. */
+const NEXT_STATUSES: Record<OrderStatus, OrderStatus[]> = {
+  pending_payment: ['paid', 'cancelled'],
+  paid: ['preparing', 'cancelled'],
+  preparing: ['ready_for_pickup'],
+  ready_for_pickup: ['shipped', 'completed'],
+  shipped: ['completed'],
+  completed: [],
+  cancelled: [],
+};
 
 interface QuickAction {
   label: string;
@@ -17,7 +30,7 @@ const formatCount = (value: number): string => new Intl.NumberFormat('en-PH').fo
 
 export function SellerDashboard() {
   const navigate = useNavigate();
-  const { user, seller, updateProfile, products, orders, showToast } = useApp();
+  const { user, seller, updateProfile, products, orders, showToast, updateOrderStatus } = useApp();
 
   if (!user) {
     return (
@@ -67,7 +80,11 @@ export function SellerDashboard() {
   }
 
   const listings = products.filter((product) => product.sellerId === seller.id);
-  const sellerOrders = orders.filter((order) => order.sellerId === seller.id);
+  // Persisted orders carry the seller's Appwrite user id in seller_id, while
+  // local/demo orders use the storefront id — match either so real orders keep
+  // appearing on the dashboard after a reload.
+  const sellerIds = new Set([seller.id, seller.userId].filter(Boolean));
+  const sellerOrders = orders.filter((order) => sellerIds.has(order.sellerId));
   // Revenue ignores cancelled orders; every figure below comes from real orders
   // and listings instead of fixed demo numbers.
   const revenue = sellerOrders
@@ -77,27 +94,32 @@ export function SellerDashboard() {
     (order) => order.status !== 'cancelled' && order.status !== 'completed',
   ).length;
   const unitsSold = listings.reduce((total, product) => total + product.sold, 0);
-  const uniqueBuyers = new Set(sellerOrders.map((order) => order.buyerId ?? order.buyerName)).size;
-  // Count orders where the buyer has placed more than one order.
-  // Use a composite key (buyerId ?? buyerName) so orders from the same buyer
-  // are grouped even when buyerId is missing.
-  const repeatBuyers = sellerOrders.filter((order) => {
+  // Group orders per buyer once, so a buyer with two orders counts once in
+  // the repeat rate (counting orders instead could exceed 100%).
+  const ordersPerBuyer = new Map<string, number>();
+  for (const order of sellerOrders) {
     const buyerKey = order.buyerId ?? order.buyerName;
-    return sellerOrders.some((o) => (o.buyerId ?? o.buyerName) === buyerKey && o.id !== order.id);
-  }).length;
+    ordersPerBuyer.set(buyerKey, (ordersPerBuyer.get(buyerKey) ?? 0) + 1);
+  }
+  const uniqueBuyers = ordersPerBuyer.size;
+  const repeatBuyers = [...ordersPerBuyer.values()].filter((count) => count > 1).length;
   const repeatBuyerRate = uniqueBuyers > 0 ? Math.round((repeatBuyers / uniqueBuyers) * 100) : 0;
 
   // Top 3 products by units sold (from listings)
-  const topProducts = listings
+  const topProducts = [...listings]
     .sort((a, b) => b.sold - a.sold)
     .slice(0, 3)
     .map((product) => ({ product, units: product.sold }));
 
-  // Order status distribution
+  const handleStatusUpdate = (order: Order, newStatus: OrderStatus) => {
+    updateOrderStatus(order.id, newStatus, order.buyerId, order.buyerName);
+    showToast(`Order ${order.code} → ${statusLabel[newStatus]}`, 'success');
+  };
+
+  // Order status distribution — keep every status distinct so cancelled
+  // orders are not reported as completed.
   const statusCounts = sellerOrders.reduce((acc, order) => {
-    const tone =
-      order.status !== 'cancelled' && order.status !== 'completed' ? order.status : 'completed';
-    acc[tone] = (acc[tone] ?? 0) + 1;
+    acc[order.status] = (acc[order.status] ?? 0) + 1;
     return acc;
   }, {} as Record<string, number>);
 
@@ -307,16 +329,21 @@ export function SellerDashboard() {
                     </span>
                     <span className="money">{formatPeso(order.total)}</span>
                   </div>
-                  <div className="row" style={{ gap: 8, marginTop: 10 }}>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => showToast('Seller order actions arrive in Part 8')}
-                    >
-                      Update status
-                    </Button>
-                    <Button variant="ghost" size="sm" onClick={() => navigate('/chats')}>
-                      Message buyer
+                  <div className="row" style={{ gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+                    {(NEXT_STATUSES[order.status] ?? [])
+                      .filter((next) => next !== 'cancelled')
+                      .map((next) => (
+                        <Button
+                          key={next}
+                          variant="ocean"
+                          size="sm"
+                          onClick={() => handleStatusUpdate(order, next)}
+                        >
+                          Mark {statusLabel[next]}
+                        </Button>
+                      ))}
+                    <Button variant="ghost" size="sm" onClick={() => navigate('/seller/orders')}>
+                      Manage order
                     </Button>
                   </div>
                 </Card>

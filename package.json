@@ -31,6 +31,7 @@
     "@aws-sdk/s3-request-presigner": "^3.1181.0",
     "@capacitor/android": "^9.0.0",
     "@capacitor/core": "^9.0.0",
+    "@onesignal/capacitor-plugin": "^1.2.3",
     "appwrite": "^29.5.0",
     "node-appwrite": "^32.5.0",
     "react": "^19.3.1",

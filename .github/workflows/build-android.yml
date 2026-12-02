@@ -71,12 +71,10 @@ jobs:
       - name: Build web assets
         run: npm run build
 
-      - name: Copy web assets to Android
-        run: |
-          mkdir -p android/app/src/main/assets/public
-          cp -r dist/* android/app/src/main/assets/public/
-          echo '{"appId":"com.camiguin.market","appName":"Camiguin Market","webDir":"dist"}' > android/app/src/main/assets/capacitor.config.json
-          echo '{"plugins":[]}' > android/app/src/main/assets/capacitor.plugins.json
+      # Use the Capacitor CLI (not a manual copy) so native plugins such as
+      # @onesignal/capacitor-plugin are registered in capacitor.plugins.json.
+      - name: Sync Capacitor Android
+        run: npx cap sync android
 
       - name: Create local.properties
         working-directory: android
